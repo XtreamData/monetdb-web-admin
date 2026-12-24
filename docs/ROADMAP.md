@@ -5,12 +5,12 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | Milestone | Done | |
 |---|---|---|
 | 1. Foundation | 5 of 5 | `██████████` |
-| 2. Sign-in and roles | 0 of 8 | `░░░░░░░░░░` |
-| 3. Queries and sessions | 0 of 6 | `░░░░░░░░░░` |
+| 2. Sign-in and roles | 1 of 8 | `█░░░░░░░░░` |
+| 3. Queries and sessions | 1 of 6 | `██░░░░░░░░` |
 | 4. Databases and configuration | 0 of 4 | `░░░░░░░░░░` |
 | 5. Storage and backups | 0 of 5 | `░░░░░░░░░░` |
 | 6. Alerts and logs | 0 of 4 | `░░░░░░░░░░` |
-| 7. Version 1.0 | 0 of 4 | `░░░░░░░░░░` |
+| 7. Version 1.0 | 1 of 4 | `██░░░░░░░░` |
 
 ## 1. Foundation
 
@@ -32,7 +32,7 @@ People sign in with their own account. Two roles: Admin (DBA) and Viewer (DevOps
 - [ ] Audit log ([#9](https://github.com/XtreamData/monetdb-web-admin/issues/9))
 - [ ] Portal settings, with the query history period ([#10](https://github.com/XtreamData/monetdb-web-admin/issues/10))
 - [ ] HTTPS and access from the network ([#11](https://github.com/XtreamData/monetdb-web-admin/issues/11))
-- [ ] Run the tests on every change ([#12](https://github.com/XtreamData/monetdb-web-admin/issues/12))
+- [x] Run the tests on every change ([#12](https://github.com/XtreamData/monetdb-web-admin/issues/12))
 - [ ] Deploy from this repository ([#13](https://github.com/XtreamData/monetdb-web-admin/issues/13))
 
 ## 3. Queries and sessions
@@ -44,7 +44,7 @@ See what runs, act on it, and look back.
 - [ ] Pause, resume and stop a query, and set session limits ([#16](https://github.com/XtreamData/monetdb-web-admin/issues/16))
 - [ ] Collect query history ([#17](https://github.com/XtreamData/monetdb-web-admin/issues/17))
 - [ ] Remove query history after the chosen period ([#18](https://github.com/XtreamData/monetdb-web-admin/issues/18))
-- [ ] Decide: may Viewers see query texts? ([#19](https://github.com/XtreamData/monetdb-web-admin/issues/19))
+- [x] Decide: may Viewers see query texts? ([#19](https://github.com/XtreamData/monetdb-web-admin/issues/19))
 
 ## 4. Databases and configuration
 
@@ -81,4 +81,4 @@ Ready for others to install and use.
 - [ ] Installation guide and upgrade path ([#33](https://github.com/XtreamData/monetdb-web-admin/issues/33))
 - [ ] Several MonetDB servers ([#34](https://github.com/XtreamData/monetdb-web-admin/issues/34))
 - [ ] Security review ([#35](https://github.com/XtreamData/monetdb-web-admin/issues/35))
-- [ ] Decide: licence ([#36](https://github.com/XtreamData/monetdb-web-admin/issues/36))
+- [x] Decide: licence ([#36](https://github.com/XtreamData/monetdb-web-admin/issues/36))
