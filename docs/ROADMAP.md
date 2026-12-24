@@ -5,7 +5,7 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | Milestone | Done | |
 |---|---|---|
 | 1. Foundation | 5 of 5 | `██████████` |
-| 2. Sign-in and roles | 1 of 8 | `█░░░░░░░░░` |
+| 2. Sign-in and roles | 7 of 8 | `█████████░` |
 | 3. Queries and sessions | 1 of 6 | `██░░░░░░░░` |
 | 4. Databases and configuration | 0 of 4 | `░░░░░░░░░░` |
 | 5. Storage and backups | 0 of 5 | `░░░░░░░░░░` |
@@ -26,12 +26,12 @@ MonetDB, the history database and a first read-only portal running on real readi
 
 People sign in with their own account. Two roles: Admin (DBA) and Viewer (DevOps).
 
-- [ ] Sign in with a personal account ([#6](https://github.com/XtreamData/monetdb-web-admin/issues/6))
-- [ ] Two roles: Admin and Viewer ([#7](https://github.com/XtreamData/monetdb-web-admin/issues/7))
-- [ ] Manage users ([#8](https://github.com/XtreamData/monetdb-web-admin/issues/8))
-- [ ] Audit log ([#9](https://github.com/XtreamData/monetdb-web-admin/issues/9))
-- [ ] Portal settings, with the query history period ([#10](https://github.com/XtreamData/monetdb-web-admin/issues/10))
-- [ ] HTTPS and access from the network ([#11](https://github.com/XtreamData/monetdb-web-admin/issues/11))
+- [x] Sign in with a personal account ([#6](https://github.com/XtreamData/monetdb-web-admin/issues/6))
+- [x] Two roles: Admin and Viewer ([#7](https://github.com/XtreamData/monetdb-web-admin/issues/7))
+- [x] Manage users ([#8](https://github.com/XtreamData/monetdb-web-admin/issues/8))
+- [x] Audit log ([#9](https://github.com/XtreamData/monetdb-web-admin/issues/9))
+- [x] Portal settings, with the query history period ([#10](https://github.com/XtreamData/monetdb-web-admin/issues/10))
+- [x] HTTPS and access from the network ([#11](https://github.com/XtreamData/monetdb-web-admin/issues/11))
 - [x] Run the tests on every change ([#12](https://github.com/XtreamData/monetdb-web-admin/issues/12))
 - [ ] Deploy from this repository ([#13](https://github.com/XtreamData/monetdb-web-admin/issues/13))
 
