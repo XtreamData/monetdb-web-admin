@@ -44,7 +44,7 @@ def version():
         with open(os.path.join(HERE, "..", "VERSION")) as f:      # written by scripts/deploy.sh
             return f.read().strip()
     try:
-        return subprocess.run(["git", "describe", "--tags", "--always", "--dirty"], cwd=HERE, capture_output=True,
+        return subprocess.run(["git", "describe", "--always", "--dirty"], cwd=HERE, capture_output=True,
                               text=True, timeout=5).stdout.strip() or "unknown"
     except (OSError, subprocess.TimeoutExpired):
         return "unknown"

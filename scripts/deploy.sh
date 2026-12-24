@@ -1,7 +1,8 @@
 #!/bin/bash
 # Installs or updates the portal in /opt/monetdb-web-admin.
 #   sudo bash scripts/deploy.sh            newest version
-#   sudo bash scripts/deploy.sh VERSION    a given version, from v0.3.0 on, also to go back
+#   sudo bash scripts/deploy.sh COMMIT     a given version, from 0.3.0 on, also to go back.
+#                                          The portal shows its commit in brackets, such as 0.3.0 (1a2b3c4)
 set -euo pipefail
 
 ROOT=/opt/monetdb-web-admin
@@ -17,7 +18,7 @@ if [ -z "${WEBADMIN_FETCHED:-}" ]; then
   [ -d "$ROOT/.git" ] || git clone -q "$SOURCE" "$ROOT"
   cd "$ROOT"
   if [ -n "$(git status --porcelain)" ]; then echo "There are local changes in $ROOT. Stopping."; exit 1; fi
-  git fetch -q --tags origin
+  git fetch -q origin
   if [ $# -gt 0 ]; then
     git checkout -q --detach "$1"
   else
@@ -27,7 +28,7 @@ if [ -z "${WEBADMIN_FETCHED:-}" ]; then
   WEBADMIN_FETCHED=1 exec bash "$ROOT/scripts/deploy.sh"
 fi
 cd "$ROOT"
-git describe --tags --always > VERSION
+echo "$(cat RELEASE) ($(git rev-parse --short HEAD))" > VERSION
 echo "Installing version $(cat VERSION)"
 getent group monetdb > /dev/null || { echo "MonetDB is not installed. See the README."; exit 1; }
 
