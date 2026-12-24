@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#F2F5F4}
+a{color:#5B3F94}a:hover{color:#3D2868}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th,.t td{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid #E1E7E4;font-weight:400}
+.t thead th{font-size:12px;color:#55635F}
+.t tbody tr:last-child>*{border-bottom:0}
+.m{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; color: #14211F; font-size: 14px; line-height: 1.45">
+<div style="flex: 1 0 216px; background: #10302F"><dc-import name="Nav" active="overview" hint-size="100%,720px"></dc-import></div>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 20px">
+<header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px">
+<div>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em">Overview</h1>
+<div style="color: #55635F">Database farm <span class="m">/var/lib/monetdb/dbfarm</span> on db01</div>
+</div>
+<div style="font-size: 12px; color: #55635F">Sample data, 23 Dec 2026 21:52</div>
+</header>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 6px 20px">
+<h2 style="margin: 0; padding: 12px 0 8px; font-size: 16px; font-weight: 600">Needs attention</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid #E1E7E4">
+<div style="flex: 0 0 76px; font-size: 12px; font-weight: 600; color: #A3283F">Critical</div>
+<div style="flex: 1 1 320px"><strong style="font-weight: 600">staging_dw crashed at 21:07.</strong> It has crashed on 3 of its last 15 starts.</div>
+<a href="Databases.dc.html">Open database</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid #E1E7E4">
+<div style="flex: 0 0 76px; font-size: 12px; font-weight: 600; color: #8A5200">Warning</div>
+<div style="flex: 1 1 320px"><strong style="font-weight: 600">A query on sales_dw has run for 14 minutes.</strong> User etl, no query timeout set.</div>
+<a href="Activity.dc.html">Review query</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid #E1E7E4">
+<div style="flex: 0 0 76px; font-size: 12px; font-weight: 600; color: #8A5200">Warning</div>
+<div style="flex: 1 1 320px"><strong style="font-weight: 600">finance has no snapshot from the last 7 days.</strong> The latest is from 14 December.</div>
+<a href="Backups.dc.html">Take snapshot</a>
+</div>
+</section>
+
+<section aria-label="Key figures" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 1px; background: #D9E1DE; border: 1px solid #D9E1DE; border-radius: 8px; overflow: hidden">
+<div style="background: #FFFFFF; padding: 16px 20px"><div style="color: #55635F; font-size: 13px">Databases running</div><div style="font-size: 28px; font-weight: 600">3 <span style="font-size: 14px; font-weight: 400; color: #55635F">of 5</span></div></div>
+<div style="background: #FFFFFF; padding: 16px 20px"><div style="color: #55635F; font-size: 13px">Open sessions</div><div style="font-size: 28px; font-weight: 600">14</div></div>
+<div style="background: #FFFFFF; padding: 16px 20px"><div style="color: #55635F; font-size: 13px">Queries running</div><div style="font-size: 28px; font-weight: 600">4 <span style="font-size: 14px; font-weight: 400; color: #55635F">1 paused</span></div></div>
+<div style="background: #FFFFFF; padding: 16px 20px"><div style="color: #55635F; font-size: 13px">Memory in use</div><div style="font-size: 28px; font-weight: 600">71% <span style="font-size: 14px; font-weight: 400; color: #55635F">of 128 GB</span></div></div>
+<div style="background: #FFFFFF; padding: 16px 20px"><div style="color: #55635F; font-size: 13px">Disk free on dbfarm</div><div style="font-size: 28px; font-weight: 600">412 GB <span style="font-size: 14px; font-weight: 400; color: #55635F">of 2 TB</span></div></div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Queries per hour, last 24 hours</h2>
+<div aria-live="polite" style="font-size: 13px; color: #35433F; font-variant-numeric: tabular-nums">{{readout}}</div>
+</div>
+<div style="display: flex; gap: 10px; margin-top: 14px">
+<div style="display: flex; flex-direction: column; justify-content: space-between; height: 150px; font-size: 12px; color: #55635F; text-align: right"><span>2,000</span><span>1,000</span><span>0</span></div>
+<div style="flex: 1; min-width: 0">
+<div onMouseLeave="{{leave}}" style="height: 150px; display: flex; gap: 2px; border-bottom: 1px solid #A9B7B2; background: linear-gradient(#E1E7E4, #E1E7E4) 0 0 / 100% 1px no-repeat, linear-gradient(#E1E7E4, #E1E7E4) 0 50% / 100% 1px no-repeat">
+<sc-for list="{{bars}}" as="b" hint-placeholder-count="24"><div onMouseEnter="{{b.over}}" style="flex: 1; display: flex; align-items: flex-end; justify-content: center"><div style="width: 78%; max-width: 30px; height: {{b.h}}; background: {{b.c}}; border-radius: 4px 4px 0 0"></div></div></sc-for>
+</div>
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #55635F; padding-top: 6px"><span>22:00</span><span>04:00</span><span>10:00</span><span>16:00</span><span>21:00</span></div>
+</div>
+</div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px 8px">
+<div style="display: flex; justify-content: space-between; gap: 12px; padding-bottom: 6px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Databases</h2><a href="Databases.dc.html">Manage databases</a></div>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 640px">
+<thead><tr><th scope="col" style="width: 24%">Name</th><th scope="col" style="width: 24%">State</th><th scope="col" style="width: 18%">Uptime</th><th scope="col" style="width: 16%">Sessions</th><th scope="col" style="width: 18%">Successful starts</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight: 600">sales_dw</th><td>Running</td><td>12 days</td><td>8 of 64</td><td>100%</td></tr>
+<tr><th scope="row" style="font-weight: 600">telemetry</th><td>Running</td><td>41 days</td><td>5 of 64</td><td>100%</td></tr>
+<tr><th scope="row" style="font-weight: 600">finance</th><td>Running, in maintenance</td><td>2 hours</td><td>1 of 64</td><td>98%</td></tr>
+<tr><th scope="row" style="font-weight: 600">staging_dw</th><td style="color: #A3283F; font-weight: 600">Crashed</td><td>None</td><td>None</td><td>81%</td></tr>
+<tr><th scope="row" style="font-weight: 600">demo</th><td>Stopped</td><td>None</td><td>None</td><td>100%</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1010}}'>
+class Component extends DCLogic {
+state = { i: null };
+renderVals() {
+const v = [420,380,1240,1310,560,240,210,260,480,910,1320,1580,1690,1510,1380,1620,1740,1660,1290,980,720,640,590,530];
+const i = this.state.i;
+const hr = (k) => String((22 + k) % 24).padStart(2, '0') + ':00';
+return {
+readout: i === null ? 'Peak 1,740 at 14:00' : hr(i) + ': ' + v[i].toLocaleString('en-US') + ' queries',
+leave: () => this.setState({ i: null }),
+bars: v.map((n, k) => ({ h: (n / 20) + '%', c: i === k ? '#0F5652' : '#008C7A', over: () => this.setState({ i: k }) }))
+};
+}
+}
+</script>
+</body>
+</html>

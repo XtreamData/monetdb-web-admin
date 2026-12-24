@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Backups</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#F2F5F4}
+a{color:#5B3F94}a:hover{color:#3D2868}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th,.t td{text-align:left;padding:10px 14px 10px 0;border-bottom:1px solid #E1E7E4;font-weight:400;white-space:nowrap}
+.t thead th{font-size:12px;color:#55635F}
+.t th:first-child,.t td:first-child{padding-left:16px}
+.t tbody tr:last-child>*{border-bottom:0}
+.m{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12px}
+.b{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B7B2;background:#fff;color:#14211F;cursor:pointer}
+.b:hover{background:#EDF2F0}
+.p{background:#5B3F94;border-color:#5B3F94;color:#fff}.p:hover{background:#4A327A}
+.f{font:inherit;box-sizing:border-box;width:100%;height:36px;padding:0 10px;border:1px solid #A9B7B2;border-radius:6px;background:#fff;color:#14211F}
+.l{font:inherit;padding:4px 0;border:0;background:none;color:#5B3F94;text-decoration:underline;cursor:pointer}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; color: #14211F; font-size: 14px; line-height: 1.45">
+<div style="flex: 1 0 216px; background: #10302F"><dc-import name="Nav" active="backups" hint-size="100%,720px"></dc-import></div>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em">Backups</h1>
+<div style="color: #55635F">Snapshots are stored in <span class="m">/backup/monetdb</span> as .tar.lz4 files. Sample data.</div>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<section style="flex: 999 1 520px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px">
+<h2 style="margin: 0; padding: 14px 16px 8px; font-size: 16px; font-weight: 600">Snapshots</h2>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 600px">
+<thead><tr><th scope="col" style="width: 26%">Snapshot</th><th scope="col" style="width: 32%">Taken</th><th scope="col" style="width: 18%">Size</th><th scope="col" style="width: 24%">Action</th></tr></thead>
+<tbody><sc-for list="{{snaps}}" as="s" hint-placeholder-count="7"><tr><th scope="row" style="font-weight: 600; background: {{s.bg}}">{{s.id}}</th><td style="background: {{s.bg}}">{{s.at}}</td><td style="background: {{s.bg}}">{{s.size}}</td><td style="background: {{s.bg}}"><button class="l" onClick="{{s.pick}}" aria-label="{{s.aria}}">Restore</button></td></tr></sc-for></tbody>
+</table>
+</div>
+</section>
+
+<div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<sc-if value="{{restoring}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #7750C4; border-radius: 8px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Restore {{rid}}</h2>
+<label>Restore into database<input class="f" value="{{target}}" onChange="{{setTarget}}"></label>
+<div style="font-size: 13px; color: {{warnColor}}">{{warn}}</div>
+<code class="m">{{rcmd}}</code>
+<div style="display: flex; gap: 8px"><button class="b p" onClick="{{doRestore}}">Restore snapshot</button><button class="b" onClick="{{cancel}}">Cancel</button></div>
+</section>
+</sc-if>
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Take a snapshot now</h2>
+<label>Database<select class="f" value="{{db}}" onChange="{{setDb}}"><option value="finance">finance</option><option value="sales_dw">sales_dw</option><option value="telemetry">telemetry</option><option value="staging_dw">staging_dw</option><option value="demo">demo</option></select></label>
+<code class="m">monetdb snapshot create {{db}}</code>
+<div><button class="b p" onClick="{{take}}">Take snapshot</button></div>
+<div aria-live="polite" style="font-size: 13px; color: #35433F">{{msg}}</div>
+</section>
+</div>
+</div>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px">
+<div style="padding: 14px 16px 8px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Schedule and retention</h2><div style="font-size: 13px; color: #55635F">The portal runs these. MonetDB has no scheduler for snapshots.</div></div>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 760px">
+<thead><tr><th scope="col" style="width: 18%">Database</th><th scope="col" style="width: 20%">Runs</th><th scope="col" style="width: 16%">Keep latest</th><th scope="col" style="width: 20%">Last result</th><th scope="col" style="width: 26%">Clean-up command</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight: 600">sales_dw</th><td>Daily at 03:00</td><td>7</td><td>Completed today</td><td class="m">monetdb snapshot destroy -r 7 sales_dw</td></tr>
+<tr><th scope="row" style="font-weight: 600">telemetry</th><td>Sundays at 03:00</td><td>4</td><td>Completed 20 Dec</td><td class="m">monetdb snapshot destroy -r 4 telemetry</td></tr>
+<tr><th scope="row" style="font-weight: 600">finance</th><td style="color: #8A5200; font-weight: 500">Not scheduled</td><td>All</td><td>Manual, 14 Dec</td><td>None</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":860}}'>
+class Component extends DCLogic {
+state = { db: 'finance', rid: null, target: '', msg: '',
+s: [['sales_dw', 'Today 03:00', '71 GB'], ['sales_dw', '22 Dec 2026 03:00', '71 GB'], ['sales_dw', '21 Dec 2026 03:00', '70 GB'], ['telemetry', '20 Dec 2026 03:00', '402 GB'], ['telemetry', '13 Dec 2026 03:00', '396 GB'], ['finance', '14 Dec 2026 03:00', '14 GB']] };
+renderVals() {
+const st = this.state, n = {};
+const rows = st.s.map(([d, at, size]) => { n[d] = (n[d] || 0) + 1; const id = d + '@' + n[d]; return { id, at, size, bg: id === st.rid ? '#EFEAF8' : '#FFFFFF', aria: 'Restore ' + id, pick: () => this.setState({ rid: id, target: d + '_restored', msg: '' }) }; });
+const exists = ['sales_dw', 'telemetry', 'finance', 'staging_dw', 'demo'].includes(st.target);
+return {
+snaps: rows, restoring: !!st.rid, rid: st.rid, target: st.target, setTarget: (e) => this.setState({ target: e.target.value }),
+warn: exists ? st.target + ' already exists. Restoring replaces all its data.' : 'Creates a new database and leaves the original as it is.', warnColor: exists ? '#A3283F' : '#35433F',
+rcmd: 'monetdb snapshot restore ' + st.rid + ' ' + st.target,
+doRestore: () => this.setState({ rid: null, msg: 'Restoring ' + st.rid + ' into ' + st.target + '.' }), cancel: () => this.setState({ rid: null }),
+db: st.db, setDb: (e) => this.setState({ db: e.target.value, msg: '' }), msg: st.msg,
+take: () => { const s = st.s.slice(); let i = s.findIndex((x) => x[0] === st.db); if (i < 0) i = s.length; s.splice(i, 0, [st.db, 'Just now', 'In progress']); this.setState({ s, rid: null, msg: 'Snapshot of ' + st.db + ' started.' }); }
+};
+}
+}
+</script>
+</body>
+</html>

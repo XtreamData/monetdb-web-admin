@@ -1,0 +1,11 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-23T21:00:00Z"},"title":"MonetDB Web Admin mock-up","launch":{"view":"canvas","page":"screens"},"pages":[{"id":"screens","name":"Screens"},{"id":"parts","name":"Shared parts"}],"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1360,"h":1010,"title":"1 Overview","page":"screens","expand":"fill","is_interactive":true},
+"Activity.dc.html":{"x":1440,"y":0,"w":1360,"h":760,"title":"2 Queries and sessions","page":"screens","expand":"fill","is_interactive":true},
+"Resources.dc.html":{"x":2880,"y":0,"w":1360,"h":1080,"title":"3 System resources","page":"screens","expand":"fill","is_interactive":true},
+"Databases.dc.html":{"x":4320,"y":0,"w":1360,"h":760,"title":"4 Databases","page":"screens","expand":"fill","is_interactive":true},
+"Storage.dc.html":{"x":0,"y":1300,"w":1360,"h":880,"title":"5 Storage and statistics","page":"screens","expand":"fill","is_interactive":true},
+"Backups.dc.html":{"x":1440,"y":1300,"w":1360,"h":860,"title":"6 Backups","page":"screens","expand":"fill","is_interactive":true},
+"Configuration.dc.html":{"x":2880,"y":1300,"w":1360,"h":1030,"title":"7 Configuration","page":"screens","expand":"fill","is_interactive":true},
+"Logs.dc.html":{"x":4320,"y":1300,"w":1360,"h":900,"title":"8 Logs and tracing","page":"screens","expand":"fill","is_interactive":true},
+"Nav.dc.html":{"x":0,"y":0,"w":216,"h":600,"title":"Side navigation","page":"parts","is_interactive":true}},
+"order":["Main.dc.html","Activity.dc.html","Resources.dc.html","Databases.dc.html","Storage.dc.html","Backups.dc.html","Configuration.dc.html","Logs.dc.html","Nav.dc.html"],"notes":{},"designSystems":[]}

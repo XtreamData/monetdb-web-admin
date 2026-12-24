@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Queries and sessions</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#F2F5F4}
+a{color:#5B3F94}a:hover{color:#3D2868}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th,.t td{text-align:left;padding:10px 14px 10px 0;border-bottom:1px solid #E1E7E4;font-weight:400;white-space:nowrap}
+.t thead th{font-size:12px;color:#55635F}
+.t th:first-child,.t td:first-child{padding-left:14px}
+.t tbody tr:last-child>*{border-bottom:0}
+.m{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12px}
+.b{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B7B2;background:#fff;color:#14211F;cursor:pointer}
+.b:hover{background:#EDF2F0}.b:disabled{color:#6B7773;background:#F2F5F4;cursor:default}
+.f{font:inherit;box-sizing:border-box;width:100%;height:36px;padding:0 10px;border:1px solid #A9B7B2;border-radius:6px;background:#fff;color:#14211F}
+.l{font:inherit;padding:0;border:0;background:none;color:#5B3F94;text-decoration:underline;cursor:pointer}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; color: #14211F; font-size: 14px; line-height: 1.45">
+<div style="flex: 1 0 216px; background: #10302F"><dc-import name="Nav" active="activity" hint-size="100%,720px"></dc-import></div>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px">
+<div>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em">Queries and sessions</h1>
+<div style="color: #55635F">Database sales_dw</div>
+</div>
+<div style="font-size: 12px; color: #55635F">Sample data, 23 Dec 2026 21:52</div>
+</header>
+<div style="display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #C6D1CD">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="font: inherit; font-weight: 500; min-height: 40px; padding: 0 14px; border: 0; background: none; cursor: pointer; color: {{t.color}}; box-shadow: {{t.line}}">{{t.label}}</button></sc-for>
+</div>
+
+<sc-if value="{{isQueue}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<section style="flex: 999 1 520px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 660px">
+<thead><tr><th scope="col" style="width: 9%">Tag</th><th scope="col" style="width: 12%">User</th><th scope="col" style="width: 12%">Status</th><th scope="col" style="width: 13%">Running for</th><th scope="col" style="width: 10%">Workers</th><th scope="col" style="width: 12%">Memory</th><th scope="col" style="width: 32%">Query</th></tr></thead>
+<tbody>
+<sc-for list="{{queries}}" as="q" hint-placeholder-count="6"><tr>
+<td style="background: {{q.bg}}"><button class="l" onClick="{{q.pick}}" aria-label="{{q.aria}}">{{q.tag}}</button></td><td style="background: {{q.bg}}">{{q.user}}</td><td style="background: {{q.bg}}; color: {{q.sc}}; font-weight: 500">{{q.status}}</td><td style="background: {{q.bg}}">{{q.age}}</td><td style="background: {{q.bg}}">{{q.workers}}</td><td style="background: {{q.bg}}">{{q.mem}}</td><td style="background: {{q.bg}}"><span class="m">{{q.short}}</span></td>
+</tr></sc-for>
+</tbody>
+</table>
+</section>
+<aside aria-label="Selected query" style="flex: 1 1 300px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+<div><h2 style="margin: 0; font-size: 16px; font-weight: 600">Query {{sel.tag}}</h2><div style="color: #55635F; font-size: 13px">{{sel.user}}, session {{sel.sid}}, started {{sel.started}}</div></div>
+<pre class="m" style="margin: 0; padding: 12px; background: #F2F5F4; border-radius: 6px; white-space: pre-wrap; line-height: 1.55; min-height: 112px; box-sizing: border-box">{{sel.sql}}</pre>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button class="b" onClick="{{toggle}}" disabled="{{done}}">{{toggleLabel}}</button>
+<button class="b" onClick="{{stop}}" disabled="{{done}}" style="color: {{stopColor}}">Stop query</button>
+</div>
+<div style="border-top: 1px solid #E1E7E4; padding-top: 12px; font-size: 13px; color: #35433F"><div style="padding-bottom: 6px">{{note}}</div><code class="m">{{cmd}}</code></div>
+</aside>
+</div>
+</sc-if>
+
+<sc-if value="{{isSessions}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<section style="flex: 999 1 520px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 660px">
+<thead><tr><th scope="col" style="width: 11%">Session</th><th scope="col" style="width: 13%">User</th><th scope="col" style="width: 22%">Application</th><th scope="col" style="width: 20%">Host</th><th scope="col" style="width: 17%">Signed in</th><th scope="col" style="width: 17%">Idle</th></tr></thead>
+<tbody>
+<sc-for list="{{sessions}}" as="s" hint-placeholder-count="8"><tr>
+<td style="background: {{s.bg}}"><button class="l" onClick="{{s.pick}}" aria-label="{{s.aria}}">{{s.id}}</button></td><td style="background: {{s.bg}}">{{s.user}}</td><td style="background: {{s.bg}}">{{s.app}}</td><td style="background: {{s.bg}}">{{s.host}}</td><td style="background: {{s.bg}}">{{s.login}}</td><td style="background: {{s.bg}}">{{s.idle}}</td>
+</tr></sc-for>
+</tbody>
+</table>
+</section>
+<aside aria-label="Selected session" style="flex: 1 1 300px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px">
+<div><h2 style="margin: 0; font-size: 16px; font-weight: 600">Limits for session {{ses.id}}</h2><div style="color: #55635F; font-size: 13px">{{ses.user}} from {{ses.host}}. 0 means no limit.</div></div>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">Query timeout, seconds<input class="f" type="number" min="0" value="{{ses.qt}}" onChange="{{setQt}}"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">Session timeout, seconds<input class="f" type="number" min="0" value="{{ses.st}}" onChange="{{setSt}}"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">Worker threads per query<input class="f" type="number" min="0" value="{{ses.wl}}" onChange="{{setWl}}"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">Memory per query, MB<input class="f" type="number" min="0" value="{{ses.ml}}" onChange="{{setMl}}"></label>
+<div style="border-top: 1px solid #E1E7E4; padding-top: 12px; font-size: 13px"><div style="padding-bottom: 6px">Statements to run</div><pre class="m" style="margin: 0; white-space: pre-wrap; line-height: 1.6">{{sesCmd}}</pre></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button class="b" onClick="{{applySes}}" disabled="{{sesClean}}">Apply limits</button><button class="b" onClick="{{endSes}}" style="color: #A3283F">Stop session</button></div>
+<div aria-live="polite" style="font-size: 13px; color: #35433F">{{sesMsg}}</div>
+</aside>
+</div>
+</sc-if>
+
+<sc-if value="{{isLog}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 18px">
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-end">
+<label style="display: flex; align-items: center; gap: 8px; min-height: 36px; font-weight: 500"><input type="checkbox" checked="{{logOn}}" onChange="{{toggleLog}}" style="width: 18px; height: 18px; accent-color: #00705F">Record queries</label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; width: 190px">Only slower than, ms<input class="f" type="number" min="0" value="{{thr}}" onChange="{{setThr}}"></label>
+<label style="display: flex; align-items: center; gap: 8px; min-height: 36px"><input type="checkbox" checked="{{keep}}" onChange="{{toggleKeep}}" style="width: 18px; height: 18px; accent-color: #00705F">Copy to a portal history table</label>
+<code class="m" style="min-height: 36px; display: flex; align-items: center">{{logCmd}}</code>
+<div style="flex: 1 1 100%; font-size: 13px; color: #35433F">{{keepNote}}</div>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 860px">
+<thead><tr><th scope="col" style="width: 36%">Query</th><th scope="col" style="width: 9%">User</th><th scope="col" style="width: 11%">Started</th><th scope="col" style="width: 10%">Optimize</th><th scope="col" style="width: 9%">Run</th><th scope="col" style="width: 9%">Ship</th><th scope="col" style="width: 8%">CPU</th><th scope="col" style="width: 8%">I/O wait</th></tr></thead>
+<tbody>
+<tr><td><span class="m">select region, sum(amount) from order_lines …</span></td><td>report</td><td>21:44:10</td><td>12 ms</td><td>18.42 s</td><td>3 ms</td><td>91%</td><td>4%</td></tr>
+<tr><td><span class="m">select * from events_raw where ts &gt;= …</span></td><td>analyst</td><td>21:39:52</td><td>6 ms</td><td>9.71 s</td><td>2.10 s</td><td>34%</td><td>41%</td></tr>
+<tr><td><span class="m">select c.segment, count(*) from customers c …</span></td><td>report</td><td>21:35:03</td><td>9 ms</td><td>4.05 s</td><td>1 ms</td><td>86%</td><td>2%</td></tr>
+<tr><td><span class="m">update orders set status = 'closed' where …</span></td><td>app</td><td>21:30:18</td><td>4 ms</td><td>2.88 s</td><td>0 ms</td><td>22%</td><td>18%</td></tr>
+<tr><td><span class="m">select product_id, rank() over (order by …</span></td><td>analyst</td><td>21:28:47</td><td>14 ms</td><td>1.96 s</td><td>8 ms</td><td>79%</td><td>1%</td></tr>
+</tbody>
+</table>
+</section>
+</div>
+</sc-if>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":760}}'>
+class Component extends DCLogic {
+state = {
+tab: 'queue', tag: 8421, sid: 17, last: '', log: true, thr: '1000', keep: true, sesMsg: '',
+q: [
+{ tag: 8421, sid: 17, user: 'etl', status: 'Running', age: '14 min 02 s', started: '21:38:05', workers: 16, mem: '38,400 MB', sql: 'insert into order_lines_enriched\nselect l.*, p.category, c.segment\nfrom order_lines l\njoin products p on p.id = l.product_id\njoin customers c on c.id = l.customer_id;' },
+{ tag: 8466, sid: 22, user: 'report', status: 'Running', age: '41 s', started: '21:51:26', workers: 8, mem: '6,120 MB', sql: 'select region, date_trunc(\'month\', sold_at) as month,\n  sum(amount)\nfrom order_lines\ngroup by region, month;' },
+{ tag: 8459, sid: 31, user: 'analyst', status: 'Paused', age: '3 min 18 s', started: '21:48:49', workers: 8, mem: '11,900 MB', sql: 'select *\nfrom events_raw\nwhere payload like \'%timeout%\'\norder by ts desc;' },
+{ tag: 8470, sid: 24, user: 'app', status: 'Running', age: '2 s', started: '21:52:05', workers: 4, mem: '210 MB', sql: 'select status, count(*)\nfrom orders\ngroup by status;' },
+{ tag: 8468, sid: 22, user: 'report', status: 'Finished', age: '1.2 s', started: '21:50:12', workers: 8, mem: '480 MB', sql: 'select count(*)\nfrom customers\nwhere segment = \'B2B\';' }
+],
+s: [
+{ id: 17, user: 'etl', app: 'nightly-load', host: 'etl01', login: '21:00:04', idle: 'Active', qt: '0', st: '0', wl: '16', ml: '0' },
+{ id: 22, user: 'report', app: 'Report server', host: 'bi02', login: '08:12:40', idle: 'Active', qt: '600', st: '0', wl: '8', ml: '16000' },
+{ id: 24, user: 'app', app: 'orders-api', host: 'app01', login: '06:30:11', idle: 'Active', qt: '30', st: '0', wl: '4', ml: '4000' },
+{ id: 25, user: 'app', app: 'orders-api', host: 'app02', login: '06:30:12', idle: '18 s', qt: '30', st: '0', wl: '4', ml: '4000' },
+{ id: 31, user: 'analyst', app: 'mclient', host: 'ws-114', login: '20:15:33', idle: '3 min', qt: '0', st: '0', wl: '8', ml: '0' },
+{ id: 33, user: 'analyst', app: 'pymonetdb', host: 'ws-108', login: '19:02:20', idle: '1 h 12 min', qt: '0', st: '0', wl: '8', ml: '0' },
+{ id: 36, user: 'monetdb', app: 'mclient', host: 'db01', login: '21:40:01', idle: '6 min', qt: '0', st: '0', wl: '0', ml: '0' },
+{ id: 38, user: 'monetdb', app: 'Web Admin', host: 'admin01', login: '21:45:00', idle: 'Active', qt: '10', st: '0', wl: '2', ml: '500' }
+],
+edits: {}
+};
+renderVals() {
+const st = this.state;
+const active = st.q.filter((x) => x.status === 'Running' || x.status === 'Paused').length;
+const sel = st.q.find((x) => x.tag === st.tag);
+const base = st.s.find((x) => x.id === st.sid) || st.s[0];
+const e = st.edits;
+const ses = { ...base, ...e };
+const calls = { qt: 'setquerytimeout', st: 'setsessiontimeout', wl: 'setworkerlimit', ml: 'setmemorylimit' };
+const changed = Object.keys(e).filter((k) => e[k] !== base[k] && e[k] !== '');
+const paused = sel.status === 'Paused', done = sel.status === 'Finished' || sel.status === 'Stopped';
+const setStatus = (status, verb) => this.setState({ q: st.q.map((x) => x.tag === sel.tag ? { ...x, status } : x), last: 'call sys.' + verb + '(' + sel.tag + ", '" + sel.user + "');" });
+const edit = (k) => (ev) => this.setState({ edits: { ...e, [k]: ev.target.value }, sesMsg: '' });
+const tab = (id, label) => ({ label, on: st.tab === id, color: st.tab === id ? '#14211F' : '#55635F', line: st.tab === id ? 'inset 0 -3px 0 #7750C4' : 'none', pick: () => this.setState({ tab: id }) });
+return {
+tabs: [tab('queue', 'Query queue (' + active + ' active)'), tab('sessions', 'Sessions (' + st.s.length + ')'), tab('log', 'Query log')],
+isQueue: st.tab === 'queue', isSessions: st.tab === 'sessions', isLog: st.tab === 'log',
+queries: st.q.map((x) => ({ ...x, bg: x.tag === st.tag ? '#EFEAF8' : '#FFFFFF', sc: { Running: '#006455', Paused: '#8A5200', Stopped: '#A3283F', Finished: '#55635F' }[x.status], short: x.sql.replace(/\s+/g, ' ').slice(0, 34) + '…', aria: 'Show query ' + x.tag, pick: () => this.setState({ tag: x.tag, last: '' }) })),
+sel, done, toggleLabel: paused ? 'Resume query' : 'Pause query', stopColor: done ? '#6B7773' : '#A3283F',
+toggle: () => setStatus(paused ? 'Running' : 'Paused', paused ? 'resume' : 'pause'),
+stop: () => setStatus('Stopped', 'stop'),
+note: st.last ? 'Sent to the server. It takes effect at the next safe point in the plan.' : done ? 'This query has ended.' : 'Pausing keeps the query in memory. Stopping aborts it.',
+cmd: st.last || (done ? '' : 'call sys.' + (paused ? 'resume' : 'pause') + '(' + sel.tag + ", '" + sel.user + "');"),
+sessions: st.s.map((x) => ({ ...x, bg: x.id === base.id ? '#EFEAF8' : '#FFFFFF', aria: 'Show session ' + x.id, pick: () => this.setState({ sid: x.id, edits: {}, sesMsg: '' }) })),
+ses, setQt: edit('qt'), setSt: edit('st'), setWl: edit('wl'), setMl: edit('ml'),
+sesClean: changed.length === 0,
+sesCmd: changed.length ? changed.map((k) => 'call sys.' + calls[k] + '(' + base.id + ', ' + e[k] + ');').join('\n') : 'Change a limit to see the statement.',
+applySes: () => this.setState({ s: st.s.map((x) => x.id === base.id ? ses : x), edits: {}, sesMsg: 'Limits applied to session ' + base.id + '.' }),
+endSes: () => { const left = st.s.filter((x) => x.id !== base.id); if (left.length) this.setState({ s: left, sid: left[0].id, edits: {}, sesMsg: 'Session ' + base.id + ' stopped with sys.stopsession(' + base.id + ').' }); },
+sesMsg: st.sesMsg,
+logOn: st.log, toggleLog: () => this.setState({ log: !st.log }), thr: st.thr, setThr: (ev) => this.setState({ thr: ev.target.value }),
+logCmd: st.log ? 'call sys.querylog_enable(' + (st.thr || 0) + ');' : 'call sys.querylog_disable();',
+keep: st.keep, toggleKeep: () => this.setState({ keep: !st.keep }),
+keepNote: st.keep ? 'The Dec2025 server no longer keeps the query log itself, so the portal copies it into a table.' : 'Without the copy, the log is lost when the database stops.'
+};
+}
+}
+</script>
+</body>
+</html>

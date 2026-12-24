@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Configuration</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#F2F5F4}
+a{color:#5B3F94}a:hover{color:#3D2868}
+.m{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12px}
+.b{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B7B2;background:#fff;color:#14211F;cursor:pointer}
+.b:hover{background:#EDF2F0}.b:disabled{color:#6B7773;background:#F2F5F4;cursor:default}
+.p{background:#5B3F94;border-color:#5B3F94;color:#fff}.p:hover{background:#4A327A}.p:disabled{background:#D9E1DE;border-color:#D9E1DE;color:#55635F}
+.f{font:inherit;box-sizing:border-box;width:100%;height:36px;padding:0 10px;border:1px solid #A9B7B2;border-radius:6px;background:#fff;color:#14211F}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; color: #14211F; font-size: 14px; line-height: 1.45">
+<div style="flex: 1 0 216px; background: #10302F"><dc-import name="Nav" active="configuration" hint-size="100%,720px"></dc-import></div>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em">Configuration</h1>
+<div style="color: #55635F">Changes are collected first, then applied together. Sample data.</div>
+</header>
+<div style="display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #C6D1CD">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="font: inherit; font-weight: 500; min-height: 40px; padding: 0 14px; border: 0; background: none; cursor: pointer; color: {{t.color}}; box-shadow: {{t.line}}">{{t.label}}</button></sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 6px 20px">
+<h2 style="margin: 0; padding: 10px 0; font-size: 16px; font-weight: 600">{{g.name}}</h2>
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+<div style="display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; border-top: 1px solid #E1E7E4; padding: 11px 0">
+<label for="{{r.id}}" style="flex: 999 1 280px"><span style="font-weight: 600">{{r.label}}</span> <span class="m" style="color: #55635F">{{r.key}}</span><br><span style="font-size: 13px; color: #35433F">{{r.help}}</span></label>
+<div style="flex: 1 1 200px">
+<sc-if value="{{r.isSelect}}" hint-placeholder-val="{{ false }}"><select class="f" id="{{r.id}}" value="{{r.value}}" onChange="{{r.set}}" style="border-color: {{r.border}}"><sc-for list="{{r.options}}" as="o" hint-placeholder-count="2"><option value="{{o}}">{{o}}</option></sc-for></select></sc-if>
+<sc-if value="{{r.isText}}" hint-placeholder-val="{{ true }}"><input class="f" id="{{r.id}}" value="{{r.value}}" onChange="{{r.set}}" style="border-color: {{r.border}}"></sc-if>
+</div>
+<div style="flex: 0 0 116px; font-size: 12px; color: #55635F">{{r.source}}</div>
+</div>
+</sc-for>
+</section>
+</sc-for>
+</div>
+<aside aria-label="Pending changes" style="flex: 1 1 300px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">{{pendTitle}}</h2>
+<sc-for list="{{pending}}" as="p" hint-placeholder-count="1"><div style="font-size: 13px"><strong style="font-weight: 600">{{p.label}}</strong><br>{{p.from}} to {{p.to}}</div></sc-for>
+<div style="font-size: 13px; color: {{impactColor}}">{{impact}}</div>
+<pre class="m" style="margin: 0; padding: 12px; background: #F2F5F4; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6">{{cmds}}</pre>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button class="b p" onClick="{{apply}}" disabled="{{clean}}">{{applyLabel}}</button><button class="b" onClick="{{discard}}" disabled="{{clean}}">Discard</button></div>
+<div aria-live="polite" style="font-size: 13px; color: #006455">{{msg}}</div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1030}}'>
+class Component extends DCLogic {
+state = { tab: 'sales_dw', edits: { 'sales_dw.nthreads': '24' }, saved: {}, msg: '' };
+renderVals() {
+const s = this.state, yn = ['yes', 'no'], tf = ['true', 'false'];
+const D = [
+['Parallelism', [
+['nthreads', 'Worker threads', 'Normally the number of CPU cores. 1 turns parallelism off.', '32'],
+['ncopyintothreads', 'CSV load threads', 'Added on top of the worker threads for each COPY INTO.', '32'],
+['optpipe', 'Optimizer pipeline', 'MonetDB advises against changing this.', 'default_pipe', ['default_pipe', 'minimal_pipe', 'no_mitosis_pipe', 'sequential_pipe']]]],
+['Memory', [
+['memmaxsize', 'Memory limit, bytes', 'Caps physical memory, so databases can share a host.', 'Not set'],
+['vmmaxsize', 'Virtual memory limit, bytes', 'Caps the total address space.', 'Not set']]],
+['Clients', [
+['nclients', 'Maximum clients', 'High values are discouraged.', '64'],
+['idletimeout', 'Idle timeout, seconds', 'Closes idle connections that hold a transaction open.', '0'],
+['readonly', 'Read-only', 'Rejects updates and enables read optimizations.', 'no', yn],
+['shared', 'Announce on the network', 'Takes effect without a stop.', 'yes', yn]]]];
+const M = [
+['Network', [
+['port', 'Port', 'TCP port for client connections.', '50000'],
+['forward', 'Client forwarding', 'proxy hides the database processes behind the daemon.', 'proxy', ['proxy', 'redirect'], 1],
+['listenaddr', 'Listen address', 'Which interfaces accept connections.', 'localhost', ['localhost', '127.0.0.1', '::1', 'all', '0.0.0.0', '::']],
+['keepalive', 'Keepalive, seconds', 'Stops firewalls dropping connections during long queries.', '60'],
+['discovery', 'Neighbour discovery', 'Remote databases are deprecated and may be removed.', 'true', tf]]],
+['Remote control', [
+['control', 'Allow remote control', 'Needs a passphrase. The portal uses this if it runs on another host.', 'false', tf, 1]]],
+['Shutdown and logs', [
+['exittimeout', 'Shutdown wait, seconds', 'After this, a database that is still stopping is killed.', '60', null, 1],
+['loglevel', 'Log level', 'What goes into merovingian.log.', 'information', ['error', 'warning', 'information', 'debug']]]],
+['Snapshots', [
+['snapshotdir', 'Snapshot folder', 'No snapshots can be taken until this is set.', '/backup/monetdb'],
+['snapshotcompression', 'Compression', '.tar.lz4 is fastest. The others take far longer on large databases.', '.tar.lz4', ['.tar.lz4', '.tar', '.tar.gz', '.tar.xz', '.tar.bz2']]]]];
+const farm = s.tab === 'farm', set = farm ? M : D, all = set.flatMap((g) => g[1]);
+const cur = (k, d) => s.saved[s.tab + '.' + k] ?? d;
+const pend = all.filter((r) => { const v = s.edits[s.tab + '.' + r[0]]; return v !== undefined && v !== '' && v !== cur(r[0], r[3]); });
+const cmds = pend.map((r) => (farm ? 'monetdbd set ' : 'monetdb set ') + r[0] + '=' + s.edits[s.tab + '.' + r[0]] + (farm ? ' /var/lib/monetdb/dbfarm' : ' ' + s.tab));
+const stop = !farm && pend.some((r) => r[0] !== 'shared');
+const maybe = farm && pend.some((r) => !r[5]);
+const full = stop ? ['monetdb stop ' + s.tab, ...cmds, 'monetdb start ' + s.tab] : cmds;
+const local = ['snapshotdir'];
+const tab = (id, label) => ({ label, on: s.tab === id, color: s.tab === id ? '#14211F' : '#55635F', line: s.tab === id ? 'inset 0 -3px 0 #7750C4' : 'none', pick: () => this.setState({ tab: id, msg: '' }) });
+return {
+tabs: [tab('sales_dw', 'sales_dw'), tab('telemetry', 'telemetry'), tab('finance', 'finance'), tab('farm', 'Whole server (monetdbd)')],
+groups: set.map(([name, rows]) => ({ name, rows: rows.map(([key, label, help, def, options]) => {
+const id = s.tab + '.' + key, value = s.edits[id] ?? cur(key, def), ch = pend.some((p) => p[0] === key);
+return { key, label, help, id, value, options: options || [], isSelect: !!options, isText: !options, border: ch ? '#7750C4' : '#A9B7B2', source: ch ? 'Changed' : s.saved[id] !== undefined || local.includes(key) ? 'Set here' : 'Default', set: (e) => this.setState({ edits: { ...s.edits, [id]: e.target.value }, msg: '' }) };
+}) })),
+pending: pend.map((r) => ({ label: r[1], from: cur(r[0], r[3]), to: s.edits[s.tab + '.' + r[0]] })),
+clean: !pend.length, pendTitle: pend.length ? pend.length + (pend.length === 1 ? ' pending change' : ' pending changes') : 'No pending changes',
+impact: !pend.length ? 'Edit a setting to see what will run.' : stop ? 'Needs a restart of ' + s.tab + '. Open sessions will be disconnected.' : maybe ? 'Some of these may need a restart of the whole server to take effect.' : 'Takes effect immediately.',
+impactColor: stop || maybe ? '#8A5200' : '#35433F',
+cmds: full.join('\n') || 'No commands yet', applyLabel: stop ? 'Apply and restart' : 'Apply',
+apply: () => { const sv = { ...s.saved }, ed = { ...s.edits }; pend.forEach((r) => { const id = s.tab + '.' + r[0]; sv[id] = ed[id]; delete ed[id]; }); this.setState({ saved: sv, edits: ed, msg: 'Settings applied.' }); },
+discard: () => { const ed = { ...s.edits }; pend.forEach((r) => delete ed[s.tab + '.' + r[0]]); this.setState({ edits: ed, msg: '' }); },
+msg: s.msg
+};
+}
+}
+</script>
+</body>
+</html>

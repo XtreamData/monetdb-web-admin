@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Logs and tracing</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#F2F5F4}
+a{color:#5B3F94}a:hover{color:#3D2868}
+.m{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12px}
+.b{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B7B2;background:#fff;color:#14211F;cursor:pointer}
+.b:hover{background:#EDF2F0}
+.f{font:inherit;box-sizing:border-box;width:100%;height:36px;padding:0 10px;border:1px solid #A9B7B2;border-radius:6px;background:#fff;color:#14211F}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; color: #14211F; font-size: 14px; line-height: 1.45">
+<div style="flex: 1 0 216px; background: #10302F"><dc-import name="Nav" active="logs" hint-size="100%,720px"></dc-import></div>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em">Logs and tracing</h1>
+<div style="color: #55635F">Server log for db01, and trace levels per database. Sample data.</div>
+</header>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 14px 20px">
+<div style="flex: 999 1 200px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Server log</h2><div class="m" style="color: #55635F">merovingian.log</div></div>
+<label style="flex: 1 1 150px; display: flex; flex-direction: column; gap: 4px; font-size: 13px">Database<select class="f" value="{{db}}" onChange="{{setDb}}"><option value="all">All databases</option><option value="sales_dw">sales_dw</option><option value="finance">finance</option><option value="staging_dw">staging_dw</option></select></label>
+<label style="flex: 1 1 150px; display: flex; flex-direction: column; gap: 4px; font-size: 13px">Level<select class="f" value="{{lvl}}" onChange="{{setLvl}}"><option value="all">All messages</option><option value="ERR">Errors only</option></select></label>
+<label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 4px; font-size: 13px">Find text<input class="f" type="search" value="{{find}}" onChange="{{setFind}}"></label>
+</div>
+<div style="background: #10201F; color: #DCE8E5; padding: 14px 20px; min-height: 250px; box-sizing: border-box; overflow-x: auto">
+<sc-for list="{{lines}}" as="l" hint-placeholder-count="10"><div class="m" style="display: flex; gap: 16px; line-height: 1.9; white-space: nowrap"><span style="color: #9DB8B3">{{l.t}}</span><span style="color: {{l.c}}; width: 26px">{{l.k}}</span><span style="color: {{l.c}}">{{l.x}}</span></div></sc-for>
+<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><div style="font-size: 13px">No messages match these filters.</div></sc-if>
+</div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: flex-start">
+<div><h2 style="margin: 0; font-size: 16px; font-weight: 600">Trace levels for sales_dw</h2><div style="font-size: 13px; color: #55635F">Written to mdbtrace.log. Lower levels slow the server, so reset them when you finish.</div></div>
+<button class="b" onClick="{{reset}}">Reset all to ERROR</button>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 28px">
+<sc-for list="{{comps}}" as="c" hint-placeholder-count="9"><div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #E1E7E4"><label for="{{c.id}}"><span class="m" style="font-weight: 500">{{c.id}}</span><br><span style="font-size: 13px; color: #35433F">{{c.what}}</span></label><select class="f" id="{{c.id}}" value="{{c.v}}" onChange="{{c.set}}" style="width: 118px; flex: none; border-color: {{c.b}}"><option value="CRITICAL">CRITICAL</option><option value="ERROR">ERROR</option><option value="WARNING">WARNING</option><option value="INFO">INFO</option><option value="DEBUG">DEBUG</option></select></div></sc-for>
+</div>
+<div aria-live="polite" style="font-size: 13px; color: #35433F; border-top: 1px solid #E1E7E4; padding-top: 12px">Last statement: <code class="m">{{cmd}}</code></div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+state = { db: 'all', lvl: 'all', find: '', v: { SQL_EXECUTION: 'INFO' }, cmd: "call logging.setcomplevel('SQL_EXECUTION', 'INFO');" };
+renderVals() {
+const s = this.state;
+const L = [
+['21:45:00', 'MSG', 'sales_dw', 'proxying client admin01:51822 for database sales_dw'],
+['21:40:01', 'MSG', 'sales_dw', 'proxying client (local) for database sales_dw'],
+['21:07:14', 'ERR', 'staging_dw', "database 'staging_dw' (31877) has crashed (dumped core)"],
+['21:06:58', 'ERR', 'staging_dw', 'mserver5[31877]: could not extend file: no space left on device /scratch'],
+['21:00:04', 'MSG', 'sales_dw', 'proxying client etl01:40418 for database sales_dw'],
+['20:52:03', 'MSG', 'staging_dw', "starting database 'staging_dw', up min/avg/max: 9m/6h/3d, crash average: 0.00 0.13 0.13"],
+['19:50:22', 'MSG', 'finance', "put database 'finance' under maintenance"],
+['19:49:40', 'MSG', 'finance', "starting database 'finance', up min/avg/max: 1h/9d/40d, crash average: 0.00 0.00 0.03"],
+['19:49:12', 'MSG', 'finance', "database 'finance' has shut down"],
+['03:14:51', 'MSG', 'sales_dw', "finished snapshot of database 'sales_dw'"]
+];
+const C = [['SQL_PARSER', 'Reading SQL text'], ['SQL_REWRITER', 'Query rewriting'], ['SQL_EXECUTION', 'Running statements'], ['SQL_TRANS', 'Transactions'], ['MAL_OPTIMIZER', 'Plan optimization'], ['ALGO', 'Algorithm choices'], ['IO', 'Disk activity'], ['WAL', 'Write-ahead log'], ['ALLOC', 'Memory allocation']];
+const lines = L.filter((l) => (s.db === 'all' || l[2] === s.db) && (s.lvl === 'all' || l[1] === s.lvl) && l[3].toLowerCase().includes(s.find.toLowerCase()));
+return {
+db: s.db, lvl: s.lvl, find: s.find, setDb: (e) => this.setState({ db: e.target.value }), setLvl: (e) => this.setState({ lvl: e.target.value }), setFind: (e) => this.setState({ find: e.target.value }),
+lines: lines.map((l) => ({ t: '2026-12-23 ' + l[0], k: l[1], x: l[3], c: l[1] === 'ERR' ? '#FFB3BF' : '#DCE8E5' })), empty: !lines.length,
+comps: C.map(([id, what]) => ({ id, what, v: s.v[id] || 'ERROR', b: s.v[id] && s.v[id] !== 'ERROR' ? '#7750C4' : '#A9B7B2', set: (e) => this.setState({ v: { ...s.v, [id]: e.target.value }, cmd: "call logging.setcomplevel('" + id + "', '" + e.target.value + "');" }) })),
+cmd: s.cmd, reset: () => this.setState({ v: {}, cmd: "call logging.resetlayerlevel('MDB_ALL');" })
+};
+}
+}
+</script>
+</body>
+</html>

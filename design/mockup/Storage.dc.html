@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Storage and statistics</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#F2F5F4}
+a{color:#5B3F94}a:hover{color:#3D2868}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th,.t td{text-align:left;padding:10px 14px 10px 0;border-bottom:1px solid #E1E7E4;font-weight:400;white-space:nowrap}
+.t thead th{font-size:12px;color:#55635F}
+.t th:first-child,.t td:first-child{padding-left:16px}
+.t tbody tr:last-child>*{border-bottom:0}
+.t tfoot td,.t tfoot th{border-top:1px solid #A9B7B2;border-bottom:0;font-weight:600}
+.m{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12px}
+.b{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B7B2;background:#fff;color:#14211F;cursor:pointer}
+.b:hover{background:#EDF2F0}.b:disabled{color:#6B7773;background:#F2F5F4;cursor:default}
+.t input{width:18px;height:18px;margin:0;accent-color:#5B3F94;vertical-align:middle}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; color: #14211F; font-size: 14px; line-height: 1.45">
+<div style="flex: 1 0 216px; background: #10302F"><dc-import name="Nav" active="storage" hint-size="100%,720px"></dc-import></div>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em">Storage and statistics</h1>
+<div style="color: #55635F">Database sales_dw, 198.5 GB in 5 tables. Sample data.</div>
+</header>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 16px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Tables</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button class="b" onClick="{{analyze}}" disabled="{{none}}">Update statistics</button><button class="b" onClick="{{vacuum}}" disabled="{{none}}">Vacuum</button></div>
+</div>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 900px">
+<thead><tr><th scope="col" style="width: 5%"><input type="checkbox" aria-label="Select all tables" checked="{{all}}" onChange="{{toggleAll}}"></th><th scope="col" style="width: 17%">Table</th><th scope="col" style="width: 13%">Rows</th><th scope="col" style="width: 27%">Total size</th><th scope="col" style="width: 10%">Columns</th><th scope="col" style="width: 10%">Strings</th><th scope="col" style="width: 9%">Indexes</th><th scope="col" style="width: 9%">Deleted</th></tr></thead>
+<tbody><sc-for list="{{tables}}" as="t" hint-placeholder-count="5"><tr>
+<td><input type="checkbox" aria-label="{{t.aria}}" checked="{{t.on}}" onChange="{{t.toggle}}"></td><th scope="row" style="font-weight: 600">{{t.name}}</th><td>{{t.rows}}</td><td><div style="display: flex; align-items: center; gap: 10px"><div style="width: 62px">{{t.total}}</div><div style="flex: 1; height: 8px; background: #E6ECEA; border-radius: 0 4px 4px 0"><div style="height: 8px; width: {{t.w}}; background: #008C7A; border-radius: 0 4px 4px 0"></div></div></div></td><td>{{t.col}}</td><td>{{t.heap}}</td><td>{{t.idx}}</td><td>{{t.del}}</td>
+</tr></sc-for></tbody>
+<tfoot><tr><td><br></td><th scope="row">Total</th><td><br></td><td>198.5 GB</td><td>105.2 GB</td><td>82.7 GB</td><td>10.6 GB</td><td><br></td></tr></tfoot>
+</table>
+</div>
+<div style="border-top: 1px solid #E1E7E4; padding: 12px 16px; font-size: 13px; color: #35433F; min-height: 40px"><div>{{note}}</div><pre class="m" style="margin: 4px 0 0; white-space: pre-wrap; line-height: 1.6">{{cmd}}</pre></div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px">
+<div style="padding: 14px 16px 8px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Columns in orders</h2><div style="font-size: 13px; color: #55635F">First 5 of 14 columns, with what the optimizer knows about each. Out-of-date statistics can lead to slow plans.</div></div>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 900px">
+<thead><tr><th scope="col" style="width: 17%">Column</th><th scope="col" style="width: 15%">Type</th><th scope="col" style="width: 12%">Size</th><th scope="col" style="width: 11%">Unique</th><th scope="col" style="width: 11%">Has nulls</th><th scope="col" style="width: 10%">Sorted</th><th scope="col" style="width: 12%">Lowest</th><th scope="col" style="width: 12%">Highest</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight: 600">id</th><td class="m">bigint</td><td>1.7 GB</td><td>Yes</td><td>No</td><td>Yes</td><td>1</td><td>212,408,113</td></tr>
+<tr><th scope="row" style="font-weight: 600">customer_id</th><td class="m">int</td><td>0.8 GB</td><td>No</td><td>No</td><td>No</td><td>1</td><td>14,204,377</td></tr>
+<tr><th scope="row" style="font-weight: 600">ordered_at</th><td class="m">timestamp</td><td>1.7 GB</td><td>No</td><td>No</td><td>Yes</td><td>2019-01-02</td><td>2026-12-23</td></tr>
+<tr><th scope="row" style="font-weight: 600">status</th><td class="m">varchar(16)</td><td>0.2 GB</td><td>No</td><td>No</td><td>No</td><td>cancelled</td><td>shipped</td></tr>
+<tr><th scope="row" style="font-weight: 600">total_amount</th><td class="m">decimal(12,2)</td><td>1.7 GB</td><td>No</td><td>Yes</td><td>No</td><td>0.00</td><td>184,220.50</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":880}}'>
+class Component extends DCLogic {
+state = { on: { orders: true }, msg: '', cmd: '' };
+renderVals() {
+const s = this.state;
+const T = [['order_lines', '980,112,540', 78.5, 61.4, 9.8, 7.3, '0.2%'], ['events_raw', '640,087,221', 73.8, 25.6, 48.2, 0, '0%'], ['orders', '212,408,113', 42.6, 17.0, 22.4, 3.2, '6.4%'], ['customers', '14,204,377', 3.1, 1.1, 1.9, 0.1, '1.1%'], ['products', '1,804,962', 0.5, 0.1, 0.4, 0, '0.3%']];
+const picked = T.filter((t) => s.on[t[0]]).map((t) => t[0]);
+const calls = (p) => picked.map((n) => 'call sys.' + p + "('sales', '" + n + "');").join('\n');
+const gb = (n) => n.toFixed(1) + ' GB';
+return {
+tables: T.map((t) => ({ name: t[0], rows: t[1], total: gb(t[2]), w: (t[2] / 80 * 100) + '%', col: gb(t[3]), heap: gb(t[4]), idx: gb(t[5]), del: t[6], on: !!s.on[t[0]], aria: 'Select ' + t[0], toggle: () => this.setState({ on: { ...s.on, [t[0]]: !s.on[t[0]] }, msg: '', cmd: '' }) })),
+all: picked.length === T.length, none: picked.length === 0,
+toggleAll: () => this.setState({ on: picked.length === T.length ? {} : Object.fromEntries(T.map((t) => [t[0], true])), msg: '', cmd: '' }),
+analyze: () => this.setState({ msg: 'Statistics update started. Large tables can take a long time.', cmd: calls('"analyze"') }),
+vacuum: () => this.setState({ msg: 'Vacuum started.', cmd: calls('vacuum') }),
+note: s.msg || (picked.length ? picked.length + ' selected: ' + picked.join(', ') : 'Select tables to update their statistics or vacuum them.'), cmd: s.cmd
+};
+}
+}
+</script>
+</body>
+</html>

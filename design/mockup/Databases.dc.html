@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Databases</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#F2F5F4}
+a{color:#5B3F94}a:hover{color:#3D2868}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th,.t td{text-align:left;padding:12px 14px 12px 0;border-bottom:1px solid #E1E7E4;font-weight:400}
+.t thead th{font-size:12px;color:#55635F}
+.t th:first-child,.t td:first-child{padding-left:14px}
+.t tbody tr:last-child>*{border-bottom:0}
+.m{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12px}
+.b{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B7B2;background:#fff;color:#14211F;cursor:pointer}
+.b:hover{background:#EDF2F0}
+.p{background:#5B3F94;border-color:#5B3F94;color:#fff}.p:hover{background:#4A327A}.p:disabled{background:#D9E1DE;border-color:#D9E1DE;color:#55635F;cursor:default}
+.f{font:inherit;box-sizing:border-box;width:100%;height:36px;padding:0 10px;border:1px solid #A9B7B2;border-radius:6px;background:#fff;color:#14211F}
+.l{font:inherit;font-weight:600;padding:0;border:0;background:none;color:#5B3F94;text-decoration:underline;cursor:pointer}
+dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0;font-size:13px}dt{color:#55635F}dd{margin:0}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; color: #14211F; font-size: 14px; line-height: 1.45">
+<div style="flex: 1 0 216px; background: #10302F"><dc-import name="Nav" active="databases" hint-size="100%,720px"></dc-import></div>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px">
+<div>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em">Databases</h1>
+<div style="color: #55635F">Everything monetdbd serves from this database farm. Sample data.</div>
+</div>
+<button class="b p" onClick="{{openNew}}">Create database</button>
+</header>
+
+<sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Create database</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px 18px">
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">Name<input class="f" value="{{newName}}" onChange="{{setName}}" placeholder="marketing"><span style="color: {{nameColor}}">Letters, digits, _ and - only</span></label>
+<fieldset style="border: 0; margin: 0; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 8px"><legend style="padding: 0 0 6px">After creation</legend>
+<label style="display: flex; gap: 8px"><input type="radio" name="mode" checked="{{modeLock}}" onChange="{{pickLock}}" style="accent-color: #5B3F94">Keep in maintenance until I release it</label>
+<label style="display: flex; gap: 8px"><input type="radio" name="mode" checked="{{modeOpen}}" onChange="{{pickOpen}}" style="accent-color: #5B3F94">Set the admin password now and open it to users</label></fieldset>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px"><button class="b p" onClick="{{create}}" disabled="{{badName}}">Create database</button><button class="b" onClick="{{closeNew}}">Cancel</button><code class="m">{{newCmd}}</code></div>
+</section>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<section style="flex: 999 1 500px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 580px">
+<thead><tr><th scope="col" style="width: 26%">Name</th><th scope="col" style="width: 30%">State</th><th scope="col" style="width: 18%">Uptime</th><th scope="col" style="width: 26%">Successful starts</th></tr></thead>
+<tbody><sc-for list="{{dbs}}" as="d" hint-placeholder-count="5"><tr>
+<td style="background: {{d.bg}}"><button class="l" onClick="{{d.pick}}">{{d.name}}</button></td><td style="background: {{d.bg}}; color: {{d.color}}; font-weight: 500">{{d.label}}</td><td style="background: {{d.bg}}">{{d.up}}</td><td style="background: {{d.bg}}">{{d.health}}</td>
+</tr></sc-for></tbody>
+</table>
+</section>
+<aside aria-label="Selected database" style="flex: 1 1 340px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px; display: flex; flex-direction: column; gap: 16px">
+<div><h2 style="margin: 0; font-size: 18px; font-weight: 600">{{sel.name}}</h2><div style="color: {{sel.color}}; font-weight: 500">{{sel.label}}</div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{actions}}" as="a" hint-placeholder-count="3"><button class="b" onClick="{{a.run}}" style="color: {{a.color}}">{{a.label}}</button></sc-for>
+</div>
+<sc-if value="{{confirming}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="background: #FBEBEE; border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px"><div><strong style="font-weight: 600">{{conf.title}}</strong> {{conf.text}}</div><div style="display: flex; flex-wrap: wrap; gap: 8px"><button class="b" onClick="{{conf.yes}}" style="background: #A3283F; border-color: #A3283F; color: #FFFFFF">{{conf.label}}</button><button class="b" onClick="{{conf.no}}">Cancel</button></div></div>
+</sc-if>
+<div aria-live="polite" style="font-size: 13px; color: #35433F">{{msg}} <code class="m">{{cmd}}</code></div>
+<dl>
+<dt>Connection</dt><dd class="m" style="overflow-wrap: anywhere">mapi:monetdb://db01:50000/{{sel.name}}</dd>
+<dt>Last crash</dt><dd>{{sel.crash}}</dd>
+<dt>Crash average</dt><dd>{{sel.avg}}</dd>
+<dt>Size on disk</dt><dd>{{sel.size}}</dd>
+<dt>Last snapshot</dt><dd>{{sel.snap}}</dd>
+</dl>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px"><a href="Configuration.dc.html">Settings</a><a href="Storage.dc.html">Storage</a><a href="Logs.dc.html">Logs</a></div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":760}}'>
+class Component extends DCLogic {
+state = {
+pick: 'staging_dw', creating: false, newName: '', mode: 'lock', conf: null, msg: 'Check the log before you start it again.', cmd: '',
+d: [
+{ name: 'sales_dw', st: 'r', lock: false, up: '12 days', health: '100%', crash: 'Never', avg: '0.00, 0.00, 0.00', size: '198.5 GB', snap: 'Today 03:00' },
+{ name: 'telemetry', st: 'r', lock: false, up: '41 days', health: '100%', crash: 'Never', avg: '0.00, 0.00, 0.00', size: '1.1 TB', snap: '20 Dec 03:00' },
+{ name: 'finance', st: 'r', lock: true, up: '2 hours', health: '98%', crash: '3 Aug 2026', avg: '0.00, 0.00, 0.03', size: '38 GB', snap: '14 Dec 03:00' },
+{ name: 'staging_dw', st: 'c', lock: false, up: 'None', health: '81%', crash: 'Today 21:07', avg: '1.00, 0.20, 0.17', size: '96 GB', snap: 'Never' },
+{ name: 'demo', st: 's', lock: false, up: 'None', health: '100%', crash: 'Never', avg: '0.00, 0.00, 0.00', size: '0.4 GB', snap: 'Never' }
+]
+};
+renderVals() {
+const s = this.state;
+const deco = (x) => ({ ...x, label: { r: 'Running', c: 'Crashed', s: 'Stopped' }[x.st] + (x.lock ? ', in maintenance' : ''), color: x.st === 'c' ? '#A3283F' : x.st === 's' ? '#55635F' : x.lock ? '#8A5200' : '#006455', bg: x.name === s.pick ? '#EFEAF8' : '#FFFFFF', pick: () => this.setState({ pick: x.name, conf: null, msg: '', cmd: '' }) });
+const sel = deco(s.d.find((x) => x.name === s.pick));
+const act = (verb, patch, msg) => () => this.setState((p) => ({ conf: null, msg, cmd: 'monetdb ' + verb + ' ' + sel.name, d: p.d.map((x) => x.name === sel.name ? { ...x, ...patch } : x) }));
+const btn = (label, run, danger) => ({ label, run, color: danger ? '#A3283F' : '#14211F' });
+const a = [];
+if (sel.st === 'r') a.push(btn('Stop', act('stop', { st: 's', up: 'None' }, 'Stopped.')));
+else a.push(btn('Start', act('start', { st: 'r', up: 'Just now' }, 'Started.')));
+if (sel.lock) a.push(btn('Release to users', act('release', { lock: false }, 'Open to users again.')));
+else a.push(btn('Put in maintenance', act('lock', { lock: true }, 'Only administrators can connect now.')));
+if (sel.st === 'r') a.push(btn('Kill', () => this.setState({ conf: 'kill' }), true));
+else a.push(btn('Delete', () => this.setState({ conf: 'destroy' }), true));
+const kill = s.conf === 'kill';
+const ok = /^[A-Za-z0-9_-]+$/.test(s.newName) && !s.d.some((x) => x.name === s.newName);
+return {
+dbs: s.d.map(deco), sel, actions: a, msg: s.msg, cmd: s.cmd, confirming: !!s.conf,
+conf: { title: (kill ? 'Kill ' : 'Delete ') + sel.name + '?', text: kill ? 'Uncommitted data is lost. Use this only when the database no longer responds to Stop.' : 'All data and log files are removed. This cannot be undone.', label: kill ? 'Kill database' : 'Delete database',
+yes: kill ? act('kill', { st: 'c', up: 'None', crash: 'Just now' }, 'Killed.') : () => this.setState({ conf: null, d: s.d.filter((x) => x.name !== sel.name), pick: s.d.find((x) => x.name !== sel.name).name, msg: 'Deleted ' + sel.name + '.', cmd: 'monetdb destroy -f ' + sel.name }),
+no: () => this.setState({ conf: null }) },
+creating: s.creating, openNew: () => this.setState({ creating: true }), closeNew: () => this.setState({ creating: false, newName: '' }),
+newName: s.newName, setName: (e) => this.setState({ newName: e.target.value }), badName: !ok, nameColor: s.newName && !ok ? '#A3283F' : '#55635F',
+modeLock: s.mode === 'lock', modeOpen: s.mode === 'open', pickLock: () => this.setState({ mode: 'lock' }), pickOpen: () => this.setState({ mode: 'open' }),
+newCmd: 'monetdb create ' + (s.mode === 'open' ? '-p ******** ' : '') + (s.newName || 'name'),
+create: () => this.setState({ creating: false, newName: '', pick: s.newName, conf: null, msg: 'Created.', cmd: 'monetdb create ' + (s.mode === 'open' ? '-p ******** ' : '') + s.newName, d: s.d.concat({ name: s.newName, st: 's', lock: s.mode === 'lock', up: 'None', health: 'No starts yet', crash: 'Never', avg: 'No starts yet', size: 'Empty', snap: 'Never' }) })
+};
+}
+}
+</script>
+</body>
+</html>

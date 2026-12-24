@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Side navigation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<nav aria-label="Main" style="font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; background: #10302F; color: #DCE8E5; min-height: 100%; box-sizing: border-box; padding: 20px 12px; display: flex; flex-direction: column; gap: 20px; font-size: 14px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 10px">
+<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="9" width="5" height="13" rx="1" fill="#6FC2B8"></rect><rect x="9.5" y="2" width="5" height="20" rx="1" fill="#C9B4F2"></rect><rect x="17" y="6" width="5" height="16" rx="1" fill="#6FC2B8"></rect></svg>
+<div style="font-weight: 600; color: #FFFFFF; line-height: 1.2">MonetDB<br>Web Admin</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 12px; color: #9DB8B3; padding: 4px 10px">Monitor</div>
+<a href="Main.dc.html" style="color: #FFFFFF; text-decoration: none; padding: 9px 10px; border-radius: 6px; background: {{overview}}">Overview</a>
+<a href="Activity.dc.html" style="color: #FFFFFF; text-decoration: none; padding: 9px 10px; border-radius: 6px; background: {{activity}}">Queries and sessions</a>
+<a href="Resources.dc.html" style="color: #FFFFFF; text-decoration: none; padding: 9px 10px; border-radius: 6px; background: {{resources}}">System resources</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 12px; color: #9DB8B3; padding: 4px 10px">Manage</div>
+<a href="Databases.dc.html" style="color: #FFFFFF; text-decoration: none; padding: 9px 10px; border-radius: 6px; background: {{databases}}">Databases</a>
+<a href="Storage.dc.html" style="color: #FFFFFF; text-decoration: none; padding: 9px 10px; border-radius: 6px; background: {{storage}}">Storage and statistics</a>
+<a href="Backups.dc.html" style="color: #FFFFFF; text-decoration: none; padding: 9px 10px; border-radius: 6px; background: {{backups}}">Backups</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 12px; color: #9DB8B3; padding: 4px 10px">Tune</div>
+<a href="Configuration.dc.html" style="color: #FFFFFF; text-decoration: none; padding: 9px 10px; border-radius: 6px; background: {{configuration}}">Configuration</a>
+<a href="Logs.dc.html" style="color: #FFFFFF; text-decoration: none; padding: 9px 10px; border-radius: 6px; background: {{logs}}">Logs and tracing</a>
+</div>
+<div style="border-top: 1px solid #2B4F4C; padding: 14px 10px 0; font-size: 12px; line-height: 1.6; color: #B4CBC6">
+<div>Server db01, port 50000</div>
+<div>MonetDB 11.55 (Dec2025)</div>
+<div>Signed in as monetdb</div>
+</div>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","options":["overview","activity","resources","databases","storage","backups","configuration","logs"],"default":"overview"},"$preview":{"width":216,"height":600}}'>
+class Component extends DCLogic {
+renderVals() {
+const a = this.props.active ?? 'overview', o = {};
+['overview','activity','resources','databases','storage','backups','configuration','logs'].forEach((k) => { o[k] = k === a ? '#2A5B57' : 'transparent'; });
+return o;
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MonetDB Web Admin</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#F2F5F4;color:#14211F;font:14px/1.45 "IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+.shell{display:flex;flex-wrap:wrap;min-height:100vh}
+nav{flex:1 0 216px;background:#10302F;color:#DCE8E5;padding:20px 12px}
+.brand{display:flex;gap:10px;align-items:center;padding:0 10px 18px;font-weight:600;color:#fff;line-height:1.2}
+nav a{display:block;color:#fff;text-decoration:none;padding:9px 10px;border-radius:6px;margin-bottom:2px}
+nav a:hover{background:#1D4643}nav a[aria-current]{background:#2A5B57}
+nav a:focus-visible,button:focus-visible{outline:3px solid #C9B4F2;outline-offset:1px}
+.meta{border-top:1px solid #2B4F4C;margin-top:18px;padding:14px 10px 0;font-size:12px;line-height:1.6;color:#B4CBC6}
+main{flex:999 1 560px;min-width:0;padding:24px 28px 32px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:20px}
+h1{margin:0;font-size:26px;font-weight:600;letter-spacing:-.01em}h2{margin:0;font-size:16px;font-weight:600}
+.sub,.quiet{color:#55635F}.small{font-size:12px}
+.card{background:#fff;border:1px solid #D9E1DE;border-radius:8px;padding:16px 20px;margin-bottom:18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:1px;background:#D9E1DE;border:1px solid #D9E1DE;border-radius:8px;overflow:hidden;margin-bottom:18px}
+.kpis div{background:#fff;padding:16px 20px}.kpis span{display:block;color:#55635F;font-size:13px}
+.kpis b{font-size:28px;font-weight:600}.kpis i{font-style:normal;color:#55635F}
+.row{display:flex;flex-wrap:wrap;gap:4px 16px;padding:10px 0;border-top:1px solid #E1E7E4;margin-top:8px}
+.row b{flex:0 0 76px;font-size:12px;font-weight:600;line-height:20px}.row span{flex:1 1 300px}
+.critical{color:#A3283F}.warning{color:#8A5200}.good{color:#006455}
+.scroll{overflow-x:auto}table{width:100%;min-width:640px;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid #E1E7E4;font-weight:400}
+thead th{font-size:12px;color:#55635F}tbody th{font-weight:600}tbody tr:last-child>*{border-bottom:0}
+code{font:12px "IBM Plex Mono",Consolas,monospace}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:18px}.charts .card{margin:0}
+.val{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.plot{display:flex;gap:8px;margin-top:8px}.y{width:48px;height:110px;display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:12px;line-height:1;color:#55635F}
+.area{position:relative;height:110px;border-top:1px solid #E1E7E4;border-bottom:1px solid #A9B7B2}
+.area svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.cross{position:absolute;top:0;bottom:0;width:1px;background:#35433F;pointer-events:none;display:none}
+.x{display:flex;justify-content:space-between;font-size:12px;color:#55635F;padding-top:5px}
+.seg{display:flex;border:1px solid #A9B7B2;border-radius:6px;overflow:hidden;background:#fff}
+.seg button{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border:0;background:#fff;color:#14211F;cursor:pointer}.seg button[aria-pressed=true]{background:#10302F;color:#fff}
+.notice{background:#FBF0DC;color:#5E3900;border-radius:8px;padding:12px 16px;margin-bottom:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="shell">
+<nav aria-label="Main">
+<div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="9" width="5" height="13" rx="1" fill="#6FC2B8"/><rect x="9.5" y="2" width="5" height="20" rx="1" fill="#C9B4F2"/><rect x="17" y="6" width="5" height="16" rx="1" fill="#6FC2B8"/></svg><div>MonetDB<br>Web Admin</div></div>
+<a href="#overview">Overview</a><a href="#resources">System resources</a><a href="#databases">Databases</a>
+<div class="meta"><div id="m-server"></div><div>Read-only</div><div id="m-at"></div></div>
+</nav>
+<main>
+<div class="notice" id="offline" role="status" hidden></div>
+<section data-page="overview">
+<header><div><h1>Overview</h1><div class="sub">Database farm <code id="dbfarm"></code></div></div></header>
+<div class="card"><h2>Needs attention</h2><div id="attention"></div></div>
+<div class="kpis" id="kpis"></div>
+<div class="card"><h2>Databases</h2><div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col">Uptime</th><th scope="col">CPU</th><th scope="col">Memory</th></tr></thead><tbody id="db-short"></tbody></table></div></div>
+</section>
+<section data-page="resources" hidden>
+<header><div><h1>System resources</h1><div class="sub" id="host-line"></div></div><div class="seg" role="group" aria-label="Time range" id="ranges"></div></header>
+<div class="notice" id="hist-note" role="status" hidden></div>
+<div class="charts" id="charts"></div>
+</section>
+<section data-page="databases" hidden>
+<header><div><h1>Databases</h1><div class="sub">Everything monetdbd serves from this database farm</div></div></header>
+<div class="card"><div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col">Last start</th><th scope="col">Starts</th><th scope="col">Crashes</th><th scope="col">Process</th><th scope="col">Threads</th><th scope="col">Memory</th><th scope="col">Mapped</th></tr></thead><tbody id="db-long"></tbody></table></div></div>
+</section>
+</main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

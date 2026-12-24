@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>System resources</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#F2F5F4}
+a{color:#5B3F94}a:hover{color:#3D2868}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.t th,.t td{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid #E1E7E4;font-weight:400}
+.t thead th{font-size:12px;color:#55635F}
+.t tbody tr:last-child>*{border-bottom:0}
+.m{font-family:'IBM Plex Mono',Menlo,monospace;font-size:12px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; color: #14211F; font-size: 14px; line-height: 1.45">
+<div style="flex: 1 0 216px; background: #10302F"><dc-import name="Nav" active="resources" hint-size="100%,720px"></dc-import></div>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px">
+<div>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em">System resources</h1>
+<div style="color: #55635F">Host db01, 32 cores, 128 GB memory. Sample data.</div>
+</div>
+<div role="group" aria-label="Time range" style="display: flex; gap: 0; border: 1px solid #A9B7B2; border-radius: 6px; overflow: hidden; background: #FFFFFF">
+<sc-for list="{{ranges}}" as="r" hint-placeholder-count="3"><button onClick="{{r.pick}}" aria-pressed="{{r.on}}" style="font: inherit; font-weight: 500; min-height: 36px; padding: 0 14px; border: 0; cursor: pointer; background: {{r.bg}}; color: {{r.fg}}">{{r.label}}</button></sc-for>
+</div>
+</header>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 18px">
+<sc-for list="{{charts}}" as="c" hint-placeholder-count="4">
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 16px 20px">
+<div style="display: flex; justify-content: space-between; gap: 12px; align-items: baseline"><h2 style="margin: 0; font-size: 15px; font-weight: 600">{{c.name}}</h2><div style="font-size: 12px; color: #55635F">{{when}}</div></div>
+<div style="font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums">{{c.value}}</div>
+<div style="display: flex; gap: 8px; margin-top: 8px">
+<div style="display: flex; flex-direction: column; justify-content: space-between; height: 110px; width: 44px; font-size: 12px; line-height: 1; color: #55635F; text-align: right"><span>{{c.max}}</span><span>0</span></div>
+<div style="flex: 1; min-width: 0">
+<div onMouseMove="{{move}}" onMouseLeave="{{leave}}" style="position: relative; height: 110px; border-top: 1px solid #E1E7E4; border-bottom: 1px solid #A9B7B2; box-sizing: border-box">
+<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="{{c.aria}}" style="position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible">
+<path d="{{c.area}}" fill="#008C7A" fill-opacity="0.1"></path>
+<path d="{{c.line}}" fill="none" stroke="#008C7A" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>
+</svg>
+<div style="position: absolute; top: 0; bottom: 0; width: 1px; background: #35433F; left: {{cross}}; opacity: {{crossOn}}; pointer-events: none"></div>
+</div>
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #55635F; padding-top: 5px"><span>{{from}}</span><span>Now</span></div>
+</div>
+</div>
+</section>
+</sc-for>
+</div>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px 8px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Server processes</h2>
+<div style="color: #55635F; font-size: 13px; padding-bottom: 6px">Each running database is one mserver5 process. Watch resident memory: mapped memory above the physical limit is normal.</div>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 760px">
+<thead><tr><th scope="col" style="width: 18%">Database</th><th scope="col" style="width: 12%">Process</th><th scope="col" style="width: 12%">CPU</th><th scope="col" style="width: 16%">Resident memory</th><th scope="col" style="width: 16%">Mapped memory</th><th scope="col" style="width: 13%">Threads</th><th scope="col" style="width: 13%">On disk</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight: 600">sales_dw</th><td>18204</td><td>48%</td><td>62 GB</td><td>214 GB</td><td>32</td><td>198.5 GB</td></tr>
+<tr><th scope="row" style="font-weight: 600">telemetry</th><td>9731</td><td>13%</td><td>24 GB</td><td>680 GB</td><td>32</td><td>1.1 TB</td></tr>
+<tr><th scope="row" style="font-weight: 600">finance</th><td>27750</td><td>1%</td><td>3 GB</td><td>41 GB</td><td>8</td><td>38 GB</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D9E1DE; border-radius: 8px; padding: 18px 20px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px"><h2 style="margin: 0; font-size: 16px; font-weight: 600">Alert thresholds</h2><div style="font-size: 13px; color: #55635F">Raised by the portal, shown on the overview</div></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 16px; padding-top: 12px">
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">Resident memory above, %<input type="number" value="{{t1}}" onChange="{{s1}}" style="font: inherit; height: 36px; box-sizing: border-box; padding: 0 10px; border: 1px solid #A9B7B2; border-radius: 6px; width: 100%"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">Free disk below, GB<input type="number" value="{{t2}}" onChange="{{s2}}" style="font: inherit; height: 36px; box-sizing: border-box; padding: 0 10px; border: 1px solid #A9B7B2; border-radius: 6px; width: 100%"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">I/O wait above, %<input type="number" value="{{t3}}" onChange="{{s3}}" style="font: inherit; height: 36px; box-sizing: border-box; padding: 0 10px; border: 1px solid #A9B7B2; border-radius: 6px; width: 100%"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">Query running longer than, min<input type="number" value="{{t4}}" onChange="{{s4}}" style="font: inherit; height: 36px; box-sizing: border-box; padding: 0 10px; border: 1px solid #A9B7B2; border-radius: 6px; width: 100%"></label>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1080}}'>
+class Component extends DCLogic {
+state = { r: 'h', i: null, t1: '85', t2: '200', t3: '30', t4: '10' };
+renderVals() {
+const st = this.state, N = 61, i = st.i;
+const cfg = { h: ['1 hour', '20:52', 1, 'min'], d: ['24 hours', '21:52 yesterday', 24, 'min'], w: ['7 days', '16 Dec', 2.8, 'h'] };
+const seed = { h: 1, d: 4, w: 9 }[st.r];
+const mk = (end, amp, drift, k) => Array.from({ length: N }, (_, x) => {
+const u = N - 1 - x;
+return Math.max(0, end - drift * u / 60 + amp * (Math.sin(u / (3.1 + k) + seed) - Math.sin(seed) + 0.5 * Math.sin(u * 1.7 + k * seed) - 0.5 * Math.sin(k * seed)));
+});
+const grow = { h: 1, d: 6, w: 38 }[st.r];
+const defs = [
+['CPU load', mk(62, 9, 12, 1), 100, '100%', (v) => Math.round(v) + '%'],
+['I/O wait', mk(11, 3, 2, 2), 40, '40%', (v) => Math.round(v) + '%'],
+['Resident memory', mk(91, 3, 14, 3), 128, '128 GB', (v) => Math.round(v) + ' GB'],
+['Disk used on dbfarm', mk(1636, 0, grow, 4), 2048, '2 TB', (v) => (v / 1024).toFixed(2) + ' TB']
+];
+const idx = i === null ? N - 1 : i;
+const back = (N - 1 - idx) * cfg[st.r][2];
+const set = (k) => (e) => this.setState({ [k]: e.target.value });
+return {
+ranges: Object.keys(cfg).map((k) => ({ label: cfg[k][0], on: st.r === k, bg: st.r === k ? '#10302F' : '#FFFFFF', fg: st.r === k ? '#FFFFFF' : '#14211F', pick: () => this.setState({ r: k, i: null }) })),
+from: cfg[st.r][1],
+when: back === 0 ? 'Now' : Math.round(back) + ' ' + cfg[st.r][3] + ' ago',
+cross: (idx / (N - 1) * 100) + '%', crossOn: i === null ? 0 : 1,
+move: (e) => { const b = e.currentTarget.getBoundingClientRect(); this.setState({ i: Math.max(0, Math.min(N - 1, Math.round((e.clientX - b.left) / b.width * (N - 1)))) }); },
+leave: () => this.setState({ i: null }),
+charts: defs.map(([name, d, top, max, f]) => {
+const line = 'M' + d.map((v, x) => (x / (N - 1) * 100).toFixed(2) + ' ' + (100 - v / top * 100).toFixed(2)).join('L');
+return { name, max, value: f(d[idx]), line, area: line + 'L100 100L0 100Z', aria: name + ', now ' + f(d[N - 1]) };
+}),
+t1: st.t1, t2: st.t2, t3: st.t3, t4: st.t4, s1: set('t1'), s2: set('t2'), s3: set('t3'), s4: set('t4')
+};
+}
+}
+</script>
+</body>
+</html>

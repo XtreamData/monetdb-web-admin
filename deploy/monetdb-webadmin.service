@@ -1,0 +1,16 @@
+[Unit]
+Description=MonetDB Web Admin (read-only, this machine only)
+
+[Service]
+WorkingDirectory=%h/monetdb-web-admin/app
+# sg gives the service the monetdb group, which it needs to read database status
+ExecStart=/usr/bin/sg monetdb -c "exec %h/monetdb-web-admin/venv/bin/python server.py"
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-%h/.config/monetdb-webadmin/settings.env
+Restart=on-failure
+RestartSec=10
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
