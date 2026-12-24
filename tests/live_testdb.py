@@ -1,6 +1,6 @@
 """Checks the database code against a real MonetDB. Uses testdb only, and removes what it adds.
 
-Run on the server: WEBADMIN_DATABASE=testdb venv/bin/python tests/live_testdb.py
+Run on the server: sudo WEBADMIN_DATABASE=testdb /opt/monetdb-web-admin/venv/bin/python tests/live_testdb.py
 """
 import os
 import sys

@@ -1,0 +1,32 @@
+# Installed by scripts/deploy.sh. See helper/helper.py for what it can do.
+[Unit]
+Description=MonetDB Web Admin, the helper with limited actions
+After=monetdbd.service
+
+[Service]
+User=webadmin-helper
+# The portal's group may use the socket. The monetdb group is needed for "monetdb status".
+Group=webadmin
+SupplementaryGroups=monetdb
+RuntimeDirectory=monetdb-webadmin
+RuntimeDirectoryMode=0750
+WorkingDirectory=/opt/monetdb-web-admin/helper
+ExecStart=/opt/monetdb-web-admin/venv/bin/python helper.py
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

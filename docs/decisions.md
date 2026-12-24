@@ -13,6 +13,8 @@
 | 2026-12-24 | The portal is reached from any browser on the network over HTTPS, not through SSH | More people use it |
 | 2026-12-24 | The portal signs its own certificate, limited to its own names | A public certificate needs a public domain name |
 | 2026-12-24 | Users are kept in memory as well as in `webadmin` | People can still sign in when MonetDB is down, which is when they need the portal |
+| 2026-12-24 | The portal sees all queries and sessions, but can never read or change business data | A separate helper holds the administrator login, see [the safety net](architecture.md#the-safety-net) |
+| 2026-12-24 | No changing of other sessions' limits, and no ending of sessions | MonetDB allows this only for the `monetdb` account, whose password the portal must not hold |
 
 ## Still open
 

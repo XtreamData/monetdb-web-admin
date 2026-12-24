@@ -10,11 +10,12 @@ import os
 import re
 import shutil
 import socket
-import subprocess
 import threading
 import time
 
 import pymonetdb
+
+from helper_client import HelperError, ask
 
 log = logging.getLogger("webadmin.collector")
 
@@ -23,9 +24,8 @@ FLUSH_SECONDS = 60
 MAX_WAITING = 24 * 3600 // SAMPLE_SECONDS
 DBFARM = os.environ.get("WEBADMIN_DBFARM", "/var/monetdb5/dbfarm")
 DATA_DIR = os.environ.get("WEBADMIN_DATA_DIR", DBFARM)      # any folder on the data disk
-STATUS_CMD = os.environ.get("WEBADMIN_STATUS_CMD", "monetdb status -l").split()
 CRED_FILE = os.path.expanduser(
-    os.environ.get("WEBADMIN_CREDENTIALS", "~/.config/monetdb-webadmin/portal"))
+    os.environ.get("WEBADMIN_CREDENTIALS", "/etc/monetdb-webadmin/portal"))
 DATABASE = os.environ.get("WEBADMIN_DATABASE", "webadmin")
 SERVER_NAME = os.environ.get("WEBADMIN_SERVER_NAME", socket.gethostname())
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -145,11 +145,8 @@ class Collector(threading.Thread):
             "disk_total": disk.total, "disk_used": disk.used, "disk_free": disk.free}
         dbs = None
         try:
-            r = subprocess.run(STATUS_CMD, capture_output=True, text=True, timeout=10, cwd="/")
-            if r.returncode:
-                raise RuntimeError(r.stderr.strip() or "monetdb status failed")
-            dbs, self.status_error = parse_status(r.stdout), None
-        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            dbs, self.status_error = parse_status(ask("status")["text"]), None
+        except (HelperError, ValueError) as e:
             if self.status_error != str(e):
                 log.warning("cannot read database status: %s", e)
             self.status_error = str(e)

@@ -1,18 +1,21 @@
 #!/bin/bash
-# Installs or updates the portal. Run as your own user, without sudo:
-#   bash scripts/deploy.sh            newest version
-#   bash scripts/deploy.sh VERSION    a given version, also to go back to an older one
-# It asks for your sudo password only if the server needs something once.
+# Installs or updates the portal in /opt/monetdb-web-admin.
+#   sudo bash scripts/deploy.sh            newest version
+#   sudo bash scripts/deploy.sh VERSION    a given version, from v0.3.0 on, also to go back
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
-CONF=$HOME/.config/monetdb-webadmin
+ROOT=/opt/monetdb-web-admin
+CONF=/etc/monetdb-webadmin
 SETTINGS=$CONF/settings.env
-UNIT=monetdb-webadmin
-cd "$ROOT"
+SOURCE=https://github.com/XtreamData/monetdb-web-admin
+[ "$(id -u)" -eq 0 ] || { echo "Run this with sudo."; exit 1; }
+umask 022
 
-# 1. Get the version, then continue with that version's own copy of this script
+# 1. Get the version, then continue with that version's own copy of this script.
+#    Everything in ROOT belongs to root, so the portal cannot change its own code.
 if [ -z "${WEBADMIN_FETCHED:-}" ]; then
+  [ -d "$ROOT/.git" ] || git clone -q "$SOURCE" "$ROOT"
+  cd "$ROOT"
   if [ -n "$(git status --porcelain)" ]; then echo "There are local changes in $ROOT. Stopping."; exit 1; fi
   git fetch -q --tags origin
   if [ $# -gt 0 ]; then
@@ -23,32 +26,55 @@ if [ -z "${WEBADMIN_FETCHED:-}" ]; then
   fi
   WEBADMIN_FETCHED=1 exec bash "$ROOT/scripts/deploy.sh"
 fi
-echo "Installing version $(git describe --tags --always)"
+cd "$ROOT"
+git describe --tags --always > VERSION
+echo "Installing version $(cat VERSION)"
+getent group monetdb > /dev/null || { echo "MonetDB is not installed. See the README."; exit 1; }
 
-[ -f "$CONF/portal" ] || { echo "Run scripts/create_databases.sh first."; exit 1; }
-id -nG "$USER" | grep -qw monetdb || { echo "$USER is not in the monetdb group. See the README."; exit 1; }
+# 2. Two accounts nobody can sign in with: one for the portal, one for the helper
+for account in webadmin webadmin-helper; do
+  getent passwd "$account" > /dev/null || adduser --quiet --system --group --no-create-home --home /nonexistent "$account"
+done
 
-# 2. Python packages
+# 3. Python packages
 if [ ! -x venv/bin/pip ]; then
-  python3 -c 'import ensurepip' 2>/dev/null || sudo apt-get install -y python3-venv
-  rm -rf venv; python3 -m venv venv
+  python3 -c 'import ensurepip' 2> /dev/null || apt-get install -y python3-venv
+  rm -rf venv
+  python3 -m venv venv
 fi
-venv/bin/pip install -q --disable-pip-version-check -r app/requirements.txt
+venv/bin/pip install -q --disable-pip-version-check --root-user-action=ignore -r app/requirements.txt
 
-# 3. Settings and certificate
+# 4. Settings, passwords and certificate. An earlier installation in a home folder is taken over.
+old_user=${SUDO_USER:-}
+old_home=$([ -z "$old_user" ] || getent passwd "$old_user" | cut -d: -f6)
+old=$old_home/.config/monetdb-webadmin
+mkdir -p "$CONF"
+if [ ! -f "$CONF/portal" ]; then
+  [ -f "$old/portal" ] || { echo "Run scripts/create_databases.sh first."; exit 1; }
+  install -m 400 -o webadmin -g webadmin "$old/portal" "$CONF/portal"
+fi
+if [ ! -f "$CONF/helper" ]; then
+  ( umask 077; openssl rand -hex 24 > "$CONF/helper" )
+  chown webadmin-helper: "$CONF/helper"
+  chmod 400 "$CONF/helper"
+fi
+if [ ! -d "$CONF/tls" ] && [ -d "$old/tls" ]; then cp -r "$old/tls" "$CONF/tls"; fi
 if [ ! -f "$SETTINGS" ]; then
-  host=$(hostname -s)
-  address=$(ip -4 route get 192.0.2.1 | grep -oP 'src \K\S+')
   farm=$(systemctl show monetdbd -p Environment --value | grep -oP '(?<=DBFARM=)\S+' || echo /var/monetdb5/dbfarm)
-  ( umask 077; cat > "$SETTINGS" <<EOF
+  names=$(sed -n 's/^WEBADMIN_HOSTS=//p' "$old/settings.env" 2> /dev/null || true)
+  if [ -z "$names" ]; then
+    host=$(hostname -s)
+    names=$host,$host.local,$(ip -4 route get 192.0.2.1 | grep -oP 'src \K\S+')
+  fi
+  cat > "$SETTINGS" <<EOF
 WEBADMIN_DBFARM=$farm
+WEBADMIN_DATA_DIR=$(findmnt -no TARGET --target "$farm")
 WEBADMIN_BIND=0.0.0.0
 WEBADMIN_PORT=8443
-WEBADMIN_HOSTS=$host,$host.local,$address
+WEBADMIN_HOSTS=$names
 WEBADMIN_TLS_CERT=$CONF/tls/portal.crt
 WEBADMIN_TLS_KEY=$CONF/tls/portal.key
 EOF
-  )
 fi
 set -a
 # shellcheck source=/dev/null
@@ -59,30 +85,43 @@ if [ ! -f "$CONF/tls/portal.crt" ] || ! openssl x509 -checkend 2592000 -noout -i
   IFS=, read -ra names <<< "$WEBADMIN_HOSTS"
   bash scripts/make_certificate.sh "$CONF/tls" "${names[@]}"
 fi
+chown -R root:root "$CONF/tls"                # the signing key stays with root
+chmod 755 "$CONF" "$CONF/tls"
+chmod 600 "$CONF/tls/ca.key"
+chown webadmin "$CONF/tls/portal.key"
+chmod 400 "$CONF/tls/portal.key"
 
-# 4. Database changes and the first Admin, before the portal opens
-(cd app && ../venv/bin/python manage.py migrate && ../venv/bin/python manage.py first-admin)
+# 5. Database changes and the first Admin, before the portal opens
+as_portal() { ( cd app && PYTHONDONTWRITEBYTECODE=1 runuser -u webadmin -- ../venv/bin/python manage.py "$@" ); }
+as_portal migrate
+as_portal first-admin
 
-# 5. The service
-mkdir -p ~/.config/systemd/user
-sed "s|@ROOT@|$ROOT|g" deploy/monetdb-webadmin.service > ~/.config/systemd/user/$UNIT.service
-systemctl --user daemon-reload
-systemctl --user enable -q $UNIT
-[ "$(loginctl show-user "$USER" -p Linger --value)" = yes ] || sudo loginctl enable-linger "$USER"
-systemctl --user restart $UNIT
+# 6. The services. The earlier one, in a home folder, stops here.
+if [ -n "$old_home" ] && [ -f "$old_home/.config/systemd/user/monetdb-webadmin.service" ]; then
+  systemctl --user --machine="$old_user@.host" disable --now monetdb-webadmin || true
+  rm -f "$old_home/.config/systemd/user/monetdb-webadmin.service"
+fi
+install -m 644 deploy/*.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable -q monetdb-webadmin-helper monetdb-webadmin
+systemctl restart monetdb-webadmin-helper monetdb-webadmin
 
-# 6. Does it answer?
+# 7. Does it answer?
 name=${WEBADMIN_HOSTS%%,*}
 for _ in $(seq 20); do
   sleep 1
-  if curl -sf --cacert "$CONF/tls/ca.crt" --resolve "$name:$WEBADMIN_PORT:127.0.0.1" "https://$name:$WEBADMIN_PORT/" > /dev/null; then
-    echo; echo "The portal is running. Open one of these in a browser:"
+  if curl -sf --cacert "$CONF/tls/ca.crt" --resolve "$name:$WEBADMIN_PORT:127.0.0.1" "https://$name:$WEBADMIN_PORT/" > /dev/null \
+     && systemctl is-active -q monetdb-webadmin-helper; then
+    if [ -f "$old/portal" ] && [ -n "$old_home" ]; then
+      rm -rf "$old"                           # its contents are in CONF now
+    fi
+    echo
+    echo "The portal is running, version $(cat VERSION):"
     for h in ${WEBADMIN_HOSTS//,/ }; do echo "  https://$h:$WEBADMIN_PORT"; done
     echo "Certificate to trust in browsers: $CONF/tls/ca.crt"
-    openssl x509 -in "$CONF/tls/ca.crt" -noout -fingerprint -sha256
     exit 0
   fi
 done
 echo "The portal does not answer. Its messages:"
-journalctl --user -u $UNIT -n 20 --no-pager -o cat
+journalctl -u monetdb-webadmin -u monetdb-webadmin-helper -n 30 --no-pager -o cat
 exit 1

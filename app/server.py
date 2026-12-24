@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import threading
+from typing import Literal
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -17,6 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import auth as a
 import collector as c
+import helper_client
 import store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -38,6 +40,9 @@ quit_event = threading.Event()
 
 
 def version():
+    with contextlib.suppress(OSError):
+        with open(os.path.join(HERE, "..", "VERSION")) as f:      # written by scripts/deploy.sh
+            return f.read().strip()
     try:
         return subprocess.run(["git", "describe", "--tags", "--always", "--dirty"], cwd=HERE, capture_output=True,
                               text=True, timeout=5).stdout.strip() or "unknown"
@@ -398,6 +403,42 @@ def history(range: str = "1h", _=Depends(viewer)):
         points.append([(b + 0.5) * step / length] + avg)       # position from 0 (start) to 1 (now)
     return {"range": range, "start": iso(start), "end": iso(end), "gap": 4 * step / length,
             "points": points, "readings": len(rows), "error": error}
+
+
+# --- queries and sessions (Viewer looks, Admin acts) ------------------------------------------
+
+HELPER_STATUS = {"unknown": 404, "protected": 403, "stopped": 409, "gone": 409, "not_set_up": 409, "invalid": 400}
+
+
+def ask_helper(do, **details):
+    try:
+        return helper_client.ask(do, **details)
+    except helper_client.HelperError as e:
+        raise HTTPException(HELPER_STATUS.get(e.code, 503), str(e), headers={"X-Reason": e.code}) from None
+
+
+@app.get("/api/activity")
+def activity(database: str, _=Depends(viewer)):
+    return {"now": iso(c.utcnow()), **ask_helper("activity", database=database)}
+
+
+class QueryAction(Body):
+    database: str = Field(max_length=255)
+    tag: int
+    user: str = Field(max_length=1000)
+    started: str = Field(max_length=40)
+
+
+@app.post("/api/queries/{action}")
+def change_query(action: Literal["pause", "resume", "stop"], body: QueryAction, request: Request, me=Depends(admin)):
+    what = f"{body.database}: call sys.{action}({body.tag}, '{body.user}')"
+    try:
+        done = ask_helper(action, database=body.database, tag=body.tag, user=body.user, started=body.started)
+    except HTTPException as e:
+        auth.note(a.entry(me["user_name"], f"{action}_query", "failed", what, e.detail, address(request)))
+        raise
+    auth.note(a.entry(me["user_name"], f"{action}_query", detail=f"{what}  {done['query'] or ''}"[:4000],
+                      address=address(request)))
 
 
 # --- the page itself (no data in it) --------------------------------------------------------

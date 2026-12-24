@@ -5,6 +5,7 @@
 - Record choices in `docs/decisions.md`.
 - Roles: Admin (DBA) can act, Viewer (DevOps) can only look. The backend checks this on every request.
 - Try everything against `testdb` first. Never change `webadmin` or a real database by hand without the owner's agreement.
+- The portal must never be able to read or change business data. Only `helper/helper.py` has administrator rights. Giving it a new action needs the owner's decision first, then a line in `docs/decisions.md`.
 - Schema changes are new numbered files in `sql/`. Don't edit a file that has been applied.
-- Tests: `python -m unittest discover tests`. On a server with MonetDB, also `tests/live_testdb.py`.
+- Tests: `python -m unittest discover tests`. On a server with MonetDB, also `tests/live_testdb.py` (needs sudo, for the portal's password).
 - Text on screens and in documents: plain, short English.

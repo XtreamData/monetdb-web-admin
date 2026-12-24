@@ -2,13 +2,14 @@
 
 A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases: queries, sessions, system resources, storage, backups and settings.
 
-**Status: early development.** People can sign in from any browser on your network and look at the server and its databases. Managing databases comes next.
+**Status: early development.** People can sign in from any browser on your network and look at the server and its databases. The portal cannot read or change the data in your tables, see [the safety net](docs/architecture.md#the-safety-net). Managing databases comes next.
 
 ![Overview screen with sample data](docs/images/portal-overview.png)
 
 ## What works now
 
 - **Overview:** what needs attention, key figures and the state of each database
+- **Queries and sessions:** what runs and who is connected. Admins can pause, resume and stop a query
 - **System resources:** CPU, I/O wait, memory and disk over 1 hour, 24 hours or 7 days
 - **Databases:** state, starts, crashes, process, threads and memory
 
@@ -38,34 +39,41 @@ bash scripts/create_databases.sh
 **3. The portal**
 
 ```bash
-bash scripts/deploy.sh
+sudo bash scripts/deploy.sh
 ```
 
-It sets up HTTPS, asks you to create the first Admin, starts the portal and shows its addresses. Port 8443 must be reachable from your network. MonetDB itself stays closed to the network.
+It installs the portal in `/opt/monetdb-web-admin`, sets up HTTPS, asks you to create the first Admin, starts the portal and shows its addresses. Port 8443 must be reachable from your network. MonetDB itself stays closed to the network.
 
-**4. Trust the certificate.** The portal signs its own certificate, so browsers warn about it until they trust it. Copy `~/.config/monetdb-webadmin/tls/ca.crt` from the server and add it to the trusted root certificates of each computer. It can only vouch for this portal's names, not for other websites.
+**4. Trust the certificate.** The portal signs its own certificate, so browsers warn about it until they trust it. Copy `/etc/monetdb-webadmin/tls/ca.crt` from the server and add it to the trusted root certificates of each computer. It can only vouch for this portal's names, not for other websites.
 
 On Windows, double-click the file, then choose *Install Certificate*, *Current User*, *Place all certificates in the following store* and *Trusted Root Certification Authorities*. Firefox may need it added in its own settings.
+
+**5. Turn on queries and sessions** for each database you want to see. It asks for MonetDB's administrator password once and does not keep it.
+
+```bash
+sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh testdb
+```
 
 ## Update, go back, help
 
 | To | Run on the server |
 |---|---|
-| Update to the newest version, and renew the certificate if it ends within 30 days | `bash scripts/deploy.sh` |
-| Go back to an older version | `bash scripts/deploy.sh VERSION` |
-| Set a new password for someone who is locked out | `cd app && ../venv/bin/python manage.py reset-password NAME`, then `systemctl --user restart monetdb-webadmin` |
-| Read the portal's messages | `journalctl --user -u monetdb-webadmin` |
+| Update to the newest version, and renew the certificate if it ends within 30 days | `sudo bash /opt/monetdb-web-admin/scripts/deploy.sh` |
+| Go back to an older version, from v0.3.0 on | `sudo bash /opt/monetdb-web-admin/scripts/deploy.sh VERSION` |
+| Set a new password for someone who is locked out | `cd /opt/monetdb-web-admin/app && sudo -u webadmin ../venv/bin/python manage.py reset-password NAME`, then `sudo systemctl restart monetdb-webadmin` |
+| Read the portal's messages | `sudo journalctl -u monetdb-webadmin -u monetdb-webadmin-helper` |
 
-Names, port and folders are in `~/.config/monetdb-webadmin/settings.env`. Run `deploy.sh` after a change.
+Names, port and folders are in `/etc/monetdb-webadmin/settings.env`. Run `deploy.sh` after a change.
 
 ## What is where
 
 | Folder | Contents |
 |---|---|
 | `app/` | The portal: backend in Python, screens in plain JavaScript |
+| `helper/` | The only part with administrator rights in MonetDB, limited to a fixed list of actions |
 | `sql/` | Tables of the history database |
 | `scripts/` | Installation and project scripts |
-| `deploy/` | Service definition |
+| `deploy/` | Service definitions |
 | `tests/` | Tests: `python -m unittest discover tests` (packages in `requirements-dev.txt`) |
 | `design/` | Source of the screen mock-up |
 | `docs/` | [Architecture](docs/architecture.md), [decisions](docs/decisions.md), [screens](docs/screens.md) and [roadmap](docs/ROADMAP.md) |

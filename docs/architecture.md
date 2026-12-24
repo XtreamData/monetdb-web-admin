@@ -8,31 +8,42 @@ flowchart LR
   cli["mclient, msqldump"]
   browser["Portal in the browser"]
   subgraph server["Linux server"]
-    backend["Portal backend"]
-    helper["Helper with limited rights<br>(planned)"]
+    backend["Portal backend<br>account: webadmin"]
+    helper["Helper, fixed list of actions<br>account: webadmin-helper"]
     daemon["monetdbd<br>port 50000"]
     a["mserver5<br>your databases"]
     w["mserver5<br>webadmin: portal history"]
     fa[("Files")]
     fw[("Files")]
     os["Operating system<br>CPU, memory, disk"]
-    log["MonetDB log and<br>daemon settings"]
   end
   apps -->|SQL| daemon
   cli -->|SQL| daemon
   browser -->|HTTPS| backend
-  backend -->|SQL| daemon
-  backend -->|"monetdb command"| daemon
+  backend -->|"SQL, own history only"| daemon
   backend --> os
-  backend -.-> helper
-  helper -.-> log
+  backend -->|"see queries, stop a query"| helper
+  helper -->|"administrator login"| daemon
   daemon --> a
   daemon --> w
   a <--> fa
   w <--> fw
 ```
 
-The helper is planned.
+## The safety net
+
+The portal must see and stop other people's queries, but must never read or change the data in their tables. MonetDB cannot give a login the first without the second: its `sysadmin` role allows everything, and it has no read-only transactions. So the powerful login is kept away from the portal.
+
+1. **A separate helper holds the login.** The portal can ask it for five things only: database status, the list of queries and sessions, and to pause, resume or stop one query. It accepts no SQL.
+2. **Separate Linux accounts.** The portal runs as `webadmin`, the helper as `webadmin-helper`. The portal cannot read the helper's password, change any program code, or use the `monetdb` command. Nobody can sign in with these accounts.
+3. **A test guards the list.** [`tests/test_helper.py`](../tests/test_helper.py) fails if the helper gets a new action or statement. That needs a decision first.
+4. **Passwords in query texts are hidden** before they leave the helper. The queries of the portal's own database are never shown. This looks for words such as "password" and cannot recognise every secret.
+
+What it does not cover:
+
+- Stopping a query undoes changes that the query has not committed. That is what stopping is for.
+- Someone with root on the server can do anything, with or without the portal.
+- Creating, deleting and restoring databases, planned for milestones 4 and 5, change data by nature. Each needs its own decision and its own safeguards.
 
 ## Sign-in and roles
 
@@ -45,7 +56,7 @@ The helper is planned.
 
 ## How readings are kept
 
-1. Every 15 seconds the backend reads the host (`/proc`) and `monetdb status -l`.
+1. Every 15 seconds the backend reads the host (`/proc`) and the state of the databases, through the helper.
 2. Once a minute it writes the readings to `webadmin` in one transaction, because MonetDB prefers a few large writes.
 3. If MonetDB is down, readings wait in memory for up to a day. They are lost if the backend stops in that time.
 

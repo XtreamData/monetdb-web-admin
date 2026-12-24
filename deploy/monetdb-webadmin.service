@@ -1,16 +1,31 @@
-# Installed by scripts/deploy.sh, which fills in @ROOT@
+# Installed by scripts/deploy.sh
 [Unit]
-Description=MonetDB Web Admin
+Description=MonetDB Web Admin, the portal
+After=network-online.target monetdbd.service monetdb-webadmin-helper.service
+Wants=network-online.target monetdb-webadmin-helper.service
 
 [Service]
-WorkingDirectory=@ROOT@/app
-# sg gives the service the monetdb group, which it needs to read database status
-ExecStart=/usr/bin/sg monetdb -c "exec @ROOT@/venv/bin/python server.py"
+User=webadmin
+Group=webadmin
+WorkingDirectory=/opt/monetdb-web-admin/app
+ExecStart=/opt/monetdb-web-admin/venv/bin/python server.py
 Environment=PYTHONDONTWRITEBYTECODE=1
-EnvironmentFile=%h/.config/monetdb-webadmin/settings.env
+EnvironmentFile=/etc/monetdb-webadmin/settings.env
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30
+# This account has no rights in MonetDB beyond its own history, and cannot change its own code
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

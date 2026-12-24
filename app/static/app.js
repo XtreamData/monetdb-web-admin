@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'resources', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
+const PAGES = ['overview', 'queries', 'resources', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -17,7 +17,7 @@ async function api(path, method = 'GET', body) {
   const r = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   let data = null; try { data = await r.json(); } catch { /* no content */ }
   if (r.status === 401 && path !== '/api/signin') { showSignIn(me ? 'Your session has ended. Sign in again.' : ''); }
-  if (!r.ok) { const e = new Error(data && typeof data.detail === 'string' ? data.detail : 'That did not work. Check what you entered.'); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error(data && typeof data.detail === 'string' ? data.detail : 'That did not work. Check what you entered.'); e.status = r.status; e.reason = r.headers.get('X-Reason'); throw e; }
   return data;
 }
 const message = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
@@ -103,6 +103,67 @@ async function drawHistory() {
     chart('Memory in use', 3, h.memory_total, size(h.memory_total), size, d),
     chart('Data disk in use', 4, h.disk_total, size(h.disk_total), size, d));
 }
+const span = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); if (s < 60) return s + ' s'; const m = Math.floor(s / 60); return m < 60 ? m + ' min ' + s % 60 + ' s' : Math.floor(m / 60) + ' h ' + m % 60 + ' min'; };
+function queryText(text) {
+  const t = (text || '').replace(/\s+;?\s*$/, ''), flat = t.replace(/\s+/g, ' ');
+  if (flat.length <= 90) return el('code', flat);
+  const d = el('details'); d.append(el('summary', flat.slice(0, 90) + '…'), el('pre', t)); return d;
+}
+function fill(id, list, columns, none, make) {
+  if (!list.length) { const tr = el('tr'), td = el('td', none, 'quiet'); td.colSpan = columns; tr.append(td); return $(id).replaceChildren(tr); }
+  $(id).replaceChildren(...list.map((x) => { const tr = el('tr'); make(x).forEach((c) => { const td = el('td'); td.append(...(c instanceof Node ? [c] : [String(c)])); tr.append(td); }); return tr; }));
+}
+let reading = false;
+async function drawQueries() {
+  if (reading || $('q-ask').open || document.querySelector('#q-body details[open]')) return;   // don't move things under the reader
+  const names = (nowData.databases || []).filter((d) => d.name !== 'webadmin').map((d) => d.name), pick = $('q-db');
+  if ([...pick.options].map((o) => o.value).join() !== names.join()) {
+    const was = pick.value; pick.replaceChildren(...names.map((n) => { const o = el('option', n); o.value = n; return o; })); if (names.includes(was)) pick.value = was;
+  }
+  const db = pick.value; if (!db) { message('q-note', 'There are no databases to show.'); $('q-body').hidden = true; return; }
+  reading = true;
+  try {
+    const d = await api('/api/activity?database=' + encodeURIComponent(db)); if (!me || pick.value !== db) return;
+    message('q-note', ''); $('q-body').hidden = false; $('q-sub').textContent = 'Read at ' + new Date(d.now).toLocaleTimeString();
+    const active = d.queries.filter((q) => q.status === 'running' || q.status === 'paused' || q.status === 'stopping').sort((x, y) => x.started < y.started ? -1 : 1);
+    const done = d.queries.filter((q) => q.finished).sort((x, y) => x.tag > y.tag ? -1 : 1).slice(0, 20), admin = me.role === 'admin';
+    fill('q-active', active, admin ? 8 : 7, 'No queries are running.', (q) => {
+      const row = [q.tag, q.user, el('span', q.status[0].toUpperCase() + q.status.slice(1), q.status === 'running' ? 'good' : 'warning'), span(new Date(d.now) - new Date(q.started)), q.workers, q.memory_mb + ' MB', queryText(q.query)];
+      if (admin) {
+        const acts = el('div', undefined, 'acts');
+        const add = (action, label, cls) => { const b = el('button', label, 'btn' + cls); b.type = 'button'; b.setAttribute('aria-label', label + ' query ' + q.tag); b.addEventListener('click', () => askAbout(db, q, action, label)); acts.append(b); };
+        if (q.status === 'running') add('pause', 'Pause', ''); if (q.status === 'paused') add('resume', 'Resume', '');
+        if (q.status !== 'stopping') add('stop', 'Stop', ' danger'); row.push(acts);
+      }
+      return row;
+    });
+    fill('q-sessions', d.sessions, 7, 'Nobody is connected.', (s) => {
+      const lim = []; if (s.query_timeout > 0) lim.push('query ' + s.query_timeout + ' s'); if (s.session_timeout > 0) lim.push('session ' + s.session_timeout + ' s');
+      if (s.worker_limit > 0) lim.push(s.worker_limit + ' workers'); if (s.memory_limit_mb > 0) lim.push(s.memory_limit_mb + ' MB');
+      return [s.session, s.user, s.application || 'Unknown', s.host || 'Unknown', when(s.login), s.idle ? span(new Date(d.now) - new Date(s.idle)) : 'Active', lim.join(', ') || 'None'];
+    });
+    fill('q-done', done, 5, 'Nothing yet.', (q) => [new Date(q.finished).toLocaleTimeString(), q.user, q.status[0].toUpperCase() + q.status.slice(1), span(new Date(q.finished) - new Date(q.started)), queryText(q.query)]);
+  } catch (e) {
+    if (!me) return; if (!e.status) throw e;
+    $('q-body').hidden = true; $('q-sub').textContent = '';
+    message('q-note', e.reason === 'not_set_up' ? 'Monitoring is not set up for ' + db + ' yet. An administrator of the server can do this with: sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh ' + db : e.message);
+  } finally { reading = false; }
+}
+$('q-db').addEventListener('change', () => { document.querySelectorAll('#q-body details[open]').forEach((x) => { x.open = false; }); message('q-err', ''); refresh(); });
+function askAbout(db, q, action, label) {
+  message('q-err', ''); $('q-ask-title').textContent = label + ' query ' + q.tag + ' of ' + q.user + '?';
+  $('q-ask-text').textContent = { pause: 'It keeps its memory and locks until someone resumes or stops it.', resume: 'It continues where it was paused.', stop: 'It ends without a result, and changes it has not committed are undone.' }[action] + ' This works at the next safe point, which can take a while.';
+  $('q-ask-sql').textContent = 'call sys.' + action + '(' + q.tag + ", '" + q.user + "');"; $('q-yes').textContent = label + ' query';
+  $('q-yes').onclick = async () => {
+    $('q-yes').disabled = true;
+    try { await api('/api/queries/' + action, 'POST', { database: db, tag: q.tag, user: q.user, started: q.started }); } catch (e) { message('q-err', e.status ? e.message : 'The portal service is not answering.'); }
+    $('q-yes').disabled = false; $('q-ask').close(); refresh();
+  };
+  $('q-ask').showModal();
+}
+$('q-no').addEventListener('click', () => $('q-ask').close());
+setInterval(() => { if (me && nowData && !me.must_change_password && !document.hidden && page() === 'queries') drawQueries().catch(() => {}); }, 5000);
+
 function page() {
   const want = location.hash.slice(1), allowed = me.must_change_password ? ['password'] : me.role === 'admin' ? PAGES.concat(ADMIN_PAGES) : PAGES;
   const p = allowed.includes(want) ? want : allowed[0];
@@ -114,6 +175,7 @@ async function refresh() {
   if (!me || me.must_change_password) return;
   try {
     nowData = await api('/api/now'); drawNow(nowData);
+    if (me && page() === 'queries') await drawQueries();
     if (me && page() === 'resources' && !document.querySelector('.area:hover')) await drawHistory();
     $('offline').hidden = true;
   } catch (e) {
@@ -123,14 +185,15 @@ async function refresh() {
 }
 function openPage() {
   const p = page(); $('secret').hidden = true; $('secret').replaceChildren();
-  ['user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
+  if ($('q-ask').open) $('q-ask').close();
+  ['q-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
   if (p === 'users') drawUsers(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') drawSettings();
   else if (p !== 'password') refresh();
 }
 
 function showSignIn(why) {
-  me = null; nowData = null; $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
-  ['user-rows', 'audit-rows', 'db-short', 'db-long', 'kpis', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
+  me = null; nowData = null; if ($('q-ask').open) $('q-ask').close(); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
+  ['q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'kpis', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
 }
 function start(user) {
   me = user; $('signin').hidden = true; $('shell').hidden = false; $('si-pass').value = '';
@@ -187,7 +250,7 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', refused: 'Refused' };
 let auditLast = null;
 async function drawAudit(fresh) {
   let list; try { list = await api('/api/audit?search=' + encodeURIComponent($('audit-q').value) + (fresh || !auditLast ? '' : '&before=' + auditLast)); } catch (e) { return message('audit-err', e.message); }

@@ -51,6 +51,8 @@ input:focus-visible,select:focus-visible{outline:3px solid #C9B4F2;outline-offse
 .signin form{background:#fff;border-radius:10px;padding:28px;width:100%;max-width:360px}
 .secret{background:#EFEAF8;border-radius:8px;padding:14px 16px;margin-bottom:18px}.secret code{font-size:16px;user-select:all}
 td .btn{min-height:32px;padding:0 10px}td .acts{display:flex;flex-wrap:wrap;gap:6px}td select{width:110px;height:32px}
+details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere}pre{margin:8px 0 0;padding:10px;background:#F2F5F4;border-radius:6px;font:12px/1.5 "IBM Plex Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.btn.danger{color:#A3283F}dialog{border:0;border-radius:10px;padding:24px;max-width:560px;width:calc(100% - 40px)}dialog::backdrop{background:rgba(16,48,47,.6)}dialog h2{margin-bottom:8px}dialog .acts{display:flex;gap:8px;margin-top:16px}
 </style>
 </head>
 <body>
@@ -66,7 +68,7 @@ td .btn{min-height:32px;padding:0 10px}td .acts{display:flex;flex-wrap:wrap;gap:
 <div class="shell" id="shell" hidden>
 <nav aria-label="Main">
 <div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="9" width="5" height="13" rx="1" fill="#6FC2B8"/><rect x="9.5" y="2" width="5" height="20" rx="1" fill="#C9B4F2"/><rect x="17" y="6" width="5" height="16" rx="1" fill="#6FC2B8"/></svg><div>MonetDB<br>Web Admin</div></div>
-<a href="#overview">Overview</a><a href="#resources">System resources</a><a href="#databases">Databases</a>
+<a href="#overview">Overview</a><a href="#queries">Queries and sessions</a><a href="#resources">System resources</a><a href="#databases">Databases</a>
 <div data-admin><a href="#users">Users</a><a href="#audit">Audit log</a><a href="#settings">Settings</a></div>
 <div class="meta"><div id="m-user"></div><div id="m-server"></div><div id="m-at"></div><div id="m-version"></div></div>
 <a href="#password">Change password</a><button class="btn" id="signout" type="button">Sign out</button>
@@ -78,6 +80,17 @@ td .btn{min-height:32px;padding:0 10px}td .acts{display:flex;flex-wrap:wrap;gap:
 <div class="card"><h2>Needs attention</h2><div id="attention"></div></div>
 <div class="kpis" id="kpis"></div>
 <div class="card"><h2>Databases</h2><div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col">Uptime</th><th scope="col">CPU</th><th scope="col">Memory</th></tr></thead><tbody id="db-short"></tbody></table></div></div>
+</section>
+<section data-page="queries" hidden>
+<header><div><h1>Queries and sessions</h1><div class="sub" id="q-sub"></div></div><label>Database<select id="q-db"></select></label></header>
+<div class="notice" id="q-note" role="status" hidden></div>
+<p class="err" id="q-err" role="alert" hidden></p>
+<div id="q-body">
+<div class="card"><h2>Active queries</h2><div class="scroll"><table><thead><tr><th scope="col">Tag</th><th scope="col">User</th><th scope="col">Status</th><th scope="col">Running for</th><th scope="col">Workers</th><th scope="col">Memory</th><th scope="col" style="width:40%">Query</th><th scope="col" data-admin>Actions</th></tr></thead><tbody id="q-active"></tbody></table></div></div>
+<div class="card"><h2>Sessions</h2><div class="scroll"><table><thead><tr><th scope="col">Session</th><th scope="col">User</th><th scope="col">Application</th><th scope="col">Host</th><th scope="col">Signed in</th><th scope="col">Idle</th><th scope="col">Limits</th></tr></thead><tbody id="q-sessions"></tbody></table></div></div>
+<div class="card"><h2>Recently finished</h2><p class="hint">MonetDB remembers only the last few queries.</p><div class="scroll"><table><thead><tr><th scope="col">Finished</th><th scope="col">User</th><th scope="col">Status</th><th scope="col">Took</th><th scope="col" style="width:50%">Query</th></tr></thead><tbody id="q-done"></tbody></table></div></div>
+</div>
+<dialog id="q-ask" aria-labelledby="q-ask-title"><h2 id="q-ask-title"></h2><p id="q-ask-text"></p><pre id="q-ask-sql"></pre><div class="acts"><button class="btn main" id="q-yes" type="button"></button><button class="btn" id="q-no" type="button">Cancel</button></div></dialog>
 </section>
 <section data-page="resources" hidden>
 <header><div><h1>System resources</h1><div class="sub" id="host-line"></div></div><div class="seg" role="group" aria-label="Time range" id="ranges"></div></header>

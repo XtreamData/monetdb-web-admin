@@ -6,6 +6,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
 import auth as a  # noqa: E402
 import collector as c  # noqa: E402
+import helper_client  # noqa: E402
 import server  # noqa: E402
 import store  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
@@ -87,7 +88,7 @@ class Access(unittest.TestCase):
         for r in server.app.routes:
             if isinstance(r, APIRoute) and r.path.startswith("/api/"):
                 for m in r.methods:
-                    yield m, r.path.replace("{user_id}", "1")
+                    yield m, r.path.replace("{user_id}", "1").replace("{action}", "stop")
 
     def test_nothing_is_served_without_signing_in(self):
         for method, path in self.routes():
@@ -182,6 +183,19 @@ class Access(unittest.TestCase):
             self.assertEqual(t.put("/api/settings", json={"query_history_days": bad}).status_code, 422, bad)
         self.assertEqual(t.put("/api/settings", json={"query_history_days": 30}).status_code, 200)
         self.assertEqual(t.get("/api/settings").json()["query_history_days"], 30)
+
+    def test_stopping_a_query_is_recorded(self):
+        asked = []
+        old = helper_client.ask
+        self.addCleanup(setattr, helper_client, "ask", old)
+        helper_client.ask = lambda do, **d: asked.append((do, d)) or {"query": "select 1"}
+        body = {"database": "sales", "tag": 7, "user": "etl", "started": "2026-01-01T10:00:00Z"}
+        self.assertEqual(self.client("ada").post("/api/queries/stop", json=body).status_code, 200)
+        self.assertEqual(asked, [("stop", body)])
+        self.assertIn("call sys.stop(7, 'etl')", self.store.log[-1]["detail"])
+        self.assertEqual(self.client("ada").post("/api/queries/kill", json=body).status_code, 422)
+        self.assertEqual(self.client("vic").post("/api/queries/stop", json=body).status_code, 403)
+        self.assertEqual(len(asked), 1)
 
     def test_no_network_without_https(self):
         old, server.BIND = server.BIND, "0.0.0.0"

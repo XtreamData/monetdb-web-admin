@@ -7,6 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
 import collector as c  # noqa: E402
+import helper_client  # noqa: E402
 
 STATUS = """sales:
   connection uri: mapi:monetdb://db01:50000/sales
@@ -39,7 +40,7 @@ class Collecting(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        patch = mock.patch.multiple(c, DATA_DIR=self.dir.name, DBFARM=self.dir.name, STATUS_CMD=["printf", "%s", STATUS])
+        patch = mock.patch.multiple(c, DATA_DIR=self.dir.name, DBFARM=self.dir.name, ask=lambda do: {"text": STATUS})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -49,9 +50,9 @@ class Collecting(unittest.TestCase):
         self.assertEqual([d["name"] for d in k.latest["databases"]], ["sales", "old"])
         self.assertTrue(0 <= k.latest["host"]["cpu_pct"] <= 100)
 
-    def test_status_command_missing_still_reads_the_host(self):
+    def test_helper_missing_still_reads_the_host(self):
         k = c.Collector()
-        with mock.patch.object(c, "STATUS_CMD", ["/does/not/exist"]):
+        with mock.patch.multiple(c, ask=helper_client.ask), mock.patch.object(helper_client, "SOCKET", "/does/not/exist"):
             k.sample()
         self.assertIsNone(k.latest["databases"])
         self.assertTrue(k.status_error)
