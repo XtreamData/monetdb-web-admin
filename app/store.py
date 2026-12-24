@@ -123,6 +123,54 @@ def save_setting(name, value, user, audit=None):
         write_audit(cur, audit)
 
 
+# --- query history -------------------------------------------------------------------
+
+def query_log_rules():
+    with transaction() as cur:
+        cur.execute("SELECT database_name, is_enabled, minimum_ms FROM webadmin.query_log_rules")
+        return {r[0]: {"enabled": r[1], "minimum_ms": r[2]} for r in cur.fetchall()}
+
+
+def save_query_log_rule(database, enabled, minimum_ms, user, audit=None):
+    with transaction() as cur:
+        if not cur.execute("UPDATE webadmin.query_log_rules SET is_enabled = %s, minimum_ms = %s, changed_at = %s,"
+                           " changed_by = %s WHERE database_name = %s", (enabled, minimum_ms, c.utcnow(), user, database)):
+            cur.execute("INSERT INTO webadmin.query_log_rules VALUES (%s, %s, %s, %s, %s)",
+                        (database, enabled, minimum_ms, c.utcnow(), user))
+        write_audit(cur, audit)
+
+
+def add_queries(rows):
+    with transaction() as cur:
+        cur.executemany("INSERT INTO webadmin.query_history (database_id, query_id, query_owner, started_at, stopped_at,"
+                        " query_text, optimizer_pipe, optimize_usec, run_usec, ship_usec, result_tuples, cpu_pct, io_wait_pct)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+
+
+def find_queries(database=None, user=None, search=None, since=None, minimum_ms=0, slowest=False, offset=0, limit=50):
+    where, args = ["q.run_usec + q.ship_usec >= %s"], [minimum_ms * 1000]
+    for test, value in (("d.database_name = %s", database), ("q.query_owner = %s", user), ("q.started_at >= %s", since)):
+        if value:
+            where.append(test)
+            args.append(value)
+    if search:
+        where.append("lower(q.query_text) LIKE %s ESCAPE '|'")
+        args.append("%" + search.lower().replace("|", "||").replace("%", "|%").replace("_", "|_") + "%")
+    order = "q.run_usec + q.ship_usec DESC, q.started_at DESC" if slowest else "q.started_at DESC, q.query_id DESC"
+    with transaction() as cur:
+        cur.execute("SELECT d.database_name, q.query_owner, q.started_at, q.query_text, q.optimize_usec, q.run_usec,"
+                    " q.ship_usec, q.result_tuples, q.cpu_pct, q.io_wait_pct FROM webadmin.query_history q"
+                    " JOIN webadmin.monitored_databases d ON d.database_id = q.database_id"
+                    f" WHERE {' AND '.join(where)} ORDER BY {order} LIMIT {int(limit)} OFFSET {int(offset)}", tuple(args))
+        keys = ("database", "user", "started", "query", "optimize_us", "run_us", "ship_us", "tuples", "cpu", "io")
+        return [dict(zip(keys, r)) for r in cur.fetchall()]
+
+
+def remove_queries_older_than(moment):
+    with transaction() as cur:
+        return cur.execute("DELETE FROM webadmin.query_history WHERE started_at < %s", (moment,))
+
+
 def query_history_older_than(moment):
     with transaction() as cur:
         cur.execute("SELECT count(*) FROM webadmin.query_history WHERE started_at < %s", (moment,))

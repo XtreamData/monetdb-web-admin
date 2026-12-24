@@ -34,7 +34,7 @@ flowchart LR
 
 The portal must see and stop other people's queries, but must never read or change the data in their tables. MonetDB cannot give a login the first without the second: its `sysadmin` role allows everything, and it has no read-only transactions. So the powerful login is kept away from the portal.
 
-1. **A separate helper holds the login.** The portal can ask it for five things only: database status, the list of queries and sessions, and to pause, resume or stop one query. It accepts no SQL.
+1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It accepts no SQL.
 2. **Separate Linux accounts.** The portal runs as `webadmin`, the helper as `webadmin-helper`. The portal cannot read the helper's password, change any program code, or use the `monetdb` command. Nobody can sign in with these accounts.
 3. **A test guards the list.** [`tests/test_helper.py`](../tests/test_helper.py) fails if the helper gets a new action or statement. That needs a decision first.
 4. **Passwords in query texts are hidden** before they leave the helper. The queries of the portal's own database are never shown. This looks for words such as "password" and cannot recognise every secret.
@@ -44,6 +44,15 @@ What it does not cover:
 - Stopping a query undoes changes that the query has not committed. That is what stopping is for.
 - Someone with root on the server can do anything, with or without the portal.
 - Creating, deleting and restoring databases, planned for milestones 4 and 5, change data by nature. Each needs its own decision and its own safeguards.
+
+## Query history
+
+- An Admin turns it on per database, with a minimum duration. It is off at first.
+- Once a minute the helper reads MonetDB's query log, and the portal stores the new queries in `webadmin`. The helper turns the log on again every time, because MonetDB forgets it when a database restarts.
+- The helper empties MonetDB's log after 2,000 rows, because it grows without limit. If you use this log yourself, leave history off for that database.
+- Queries that finish while the log is emptied, or just before a database stops, can be missing. At most 5,000 a minute are kept per database, the slowest first.
+- Older queries are removed once a day, after the period in Settings.
+- Query texts can hold business data. Everyone who can sign in can read them.
 
 ## Sign-in and roles
 

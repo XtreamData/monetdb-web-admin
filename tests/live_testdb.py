@@ -2,6 +2,7 @@
 
 Run on the server: sudo WEBADMIN_DATABASE=testdb /opt/monetdb-web-admin/venv/bin/python tests/live_testdb.py
 """
+import datetime as dt
 import os
 import sys
 
@@ -20,6 +21,10 @@ def clean():
         cur.execute("DELETE FROM webadmin.portal_users WHERE user_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.audit_log WHERE portal_user = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.portal_settings WHERE setting_name = %s", (NAME,))
+        cur.execute("DELETE FROM webadmin.query_log_rules WHERE database_name = %s", (NAME,))
+        cur.execute("DELETE FROM webadmin.query_history WHERE query_owner = %s", (NAME,))
+        cur.execute("DELETE FROM webadmin.monitored_databases WHERE database_name = %s", (NAME,))
+        cur.execute("DELETE FROM webadmin.servers WHERE server_name = %s", (NAME,))
 
 
 store.migrate()
@@ -49,7 +54,26 @@ try:
     for days in ("30", "45"):
         store.save_setting(NAME, days, NAME, a.entry(NAME, "change_setting"))
         assert store.settings()[NAME] == days
-    assert store.query_history_older_than(c.utcnow()) == 0
+
+    for ms in (100, 250):
+        store.save_query_log_rule(NAME, ms == 250, ms, NAME, None)
+        assert store.query_log_rules()[NAME] == {"enabled": ms == 250, "minimum_ms": ms}
+    with store.transaction() as cur:
+        cur.execute("INSERT INTO webadmin.servers (server_name, host_address, added_at) VALUES (%s, 'x', %s)", (NAME, c.utcnow()))
+        cur.execute("INSERT INTO webadmin.monitored_databases (server_id, database_name, first_seen_at)"
+                    " SELECT server_id, %s, %s FROM webadmin.servers WHERE server_name = %s", (NAME, c.utcnow(), NAME))
+        cur.execute("SELECT database_id FROM webadmin.monitored_databases WHERE database_name = %s", (NAME,))
+        i = cur.fetchone()[0]
+    now, old = c.utcnow(), dt.datetime(2001, 1, 1, 0, 0, 0, 250000)
+    store.add_queries([(i, 1, NAME, now, now, odd, "default_pipe", 10, 5000000, 20, 7, 90, None),
+                       (i, 2, NAME, old, None, "select 2", None, None, 9000000, 0, None, None, None)])
+    got = store.find_queries(user=NAME, slowest=True)
+    assert [q["run_us"] for q in got] == [9000000, 5000000] and got[0]["started"] == old and got[1]["query"] == odd, got
+    assert len(store.find_queries(NAME, NAME, "100% _ODD_", now - dt.timedelta(hours=1), 5000)) == 1
+    assert not store.find_queries(NAME, minimum_ms=10000) and len(store.find_queries(NAME, limit=1, offset=1)) == 1
+    assert store.query_history_older_than(dt.datetime(2002, 1, 1)) == 1
+    assert store.remove_queries_older_than(dt.datetime(2002, 1, 1)) == 1
+    assert len(store.find_queries(NAME)) == 1
 finally:
     clean()
 print("All live checks passed.")

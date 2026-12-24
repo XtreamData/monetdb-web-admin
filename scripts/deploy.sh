@@ -94,6 +94,10 @@ chmod 400 "$CONF/tls/portal.key"
 
 # 5. Database changes and the first Admin, before the portal opens
 as_portal() { ( cd app && PYTHONDONTWRITEBYTECODE=1 runuser -u webadmin -- ../venv/bin/python manage.py "$@" ); }
+if monetdb status testdb 2> /dev/null | grep -qw testdb; then
+  echo "Trying the database code in testdb first"
+  runuser -u webadmin -- env WEBADMIN_DATABASE=testdb PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/live_testdb.py
+fi
 as_portal migrate
 as_portal first-admin
 

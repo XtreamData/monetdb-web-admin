@@ -127,6 +127,7 @@ class Collector(threading.Thread):
         self.conn = None
         self.server_id = None
         self.db_ids = {}
+        self.after_flush = None               # more work once a minute, set by server.py
         self._cpu = read_cpu()
         self._proc = {}
         self._when = time.monotonic()
@@ -248,6 +249,11 @@ class Collector(threading.Thread):
                 log.exception("reading failed")
             if started >= next_flush:
                 self.flush()
+                if self.after_flush:
+                    try:
+                        self.after_flush()
+                    except Exception:
+                        log.exception("work after storing readings failed")
                 next_flush = started + FLUSH_SECONDS - 1
             self.stopping.wait(max(1, SAMPLE_SECONDS - (time.monotonic() - started)))
 

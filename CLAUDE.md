@@ -8,5 +8,5 @@
 - The portal must never be able to read or change business data. Only `helper/helper.py` has administrator rights. Giving it a new action needs the owner's decision first, then a line in `docs/decisions.md`.
 - `RELEASE` holds the version number. Raise it with each release, and note it in the commit.
 - Schema changes are new numbered files in `sql/`. Don't edit a file that has been applied.
-- Tests: `python -m unittest discover tests`. On a server with MonetDB, also `tests/live_testdb.py` (needs sudo, for the portal's password).
+- Tests: `python -m unittest discover tests`. On a server with MonetDB, also `tests/live_testdb.py` (`scripts/deploy.sh` runs it too).
 - Text on screens and in documents: plain, short English.

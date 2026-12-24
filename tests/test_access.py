@@ -58,6 +58,14 @@ class FakeStore:
         self.values[name] = value
         self.log.append(audit)
 
+    def query_log_rules(self):
+        self.check()
+        return {}
+
+    def save_query_log_rule(self, *args, audit=None):
+        self.check()
+        self.log.append(args[-1])
+
     def query_history_older_than(self, moment):
         return 7
 
@@ -66,7 +74,7 @@ class Access(unittest.TestCase):
     def setUp(self):
         self.store = FakeStore()
         for n in ("users", "add_user", "change_user", "add_audit", "audit", "settings", "save_setting",
-                  "query_history_older_than"):
+                  "query_history_older_than", "query_log_rules", "save_query_log_rule"):
             old = getattr(store, n)
             setattr(store, n, getattr(self.store, n))
             self.addCleanup(setattr, store, n, old)

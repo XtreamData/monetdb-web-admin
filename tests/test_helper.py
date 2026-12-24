@@ -25,6 +25,12 @@ QUEUE = [(7, 1, "etl", T, "running", "insert into x select 1", None, 4, 100),
          (8, 2, "ann", T, "finished", "ALTER USER bob WITH PASSWORD 'hunter2'", T, 1, 1),
          (9, 3, h.LOGIN, T, "running", "SELECT ...", None, 1, 1)]
 
+TEXTS, CALLS = [], []
+
+
+def call(i):
+    return (i, T, T, 5, 1000, 10, 50, 0)
+
 
 class FakeCursor:
     description, arraysize = True, 1
@@ -34,7 +40,10 @@ class FakeCursor:
 
     def execute(self, sql, args=None):
         self.ran.append((sql, args))
-        self.rows = QUEUE if sql == h.SQL["queue"] else []
+        self.rows = {h.SQL["queue"]: QUEUE, h.SQL["log_texts"]: TEXTS, h.SQL["log_calls"]: CALLS}.get(sql, [])
+        if sql == h.SQL["log_empty"]:
+            TEXTS.clear()
+            CALLS.clear()
 
     def fetchall(self):
         return self.rows
@@ -42,6 +51,8 @@ class FakeCursor:
 
 class Helper(unittest.TestCase):
     def setUp(self):
+        TEXTS.clear()
+        CALLS.clear()
         self.ran = []
         conn = mock.Mock()
         conn.cursor = lambda: FakeCursor(self.ran)
@@ -57,12 +68,17 @@ class Helper(unittest.TestCase):
 
     def test_the_list_of_actions_and_statements_is_exactly_this(self):
         """If this fails, someone gave the helper more power. That needs a decision, not a changed test."""
-        self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop"})
+        self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off"})
         self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items()},
-                         {"role": "SET", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL"})
+                         {"role": "SET", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
+                          "log_on": "CALL", "log_off": "CALL", "log_empty": "CALL", "log_texts": "SELECT", "log_calls": "SELECT"})
         self.assertEqual([h.SQL[k] for k in ("pause", "resume", "stop")],
                          ["CALL sys.pause(%s, %s)", "CALL sys.resume(%s, %s)", "CALL sys.stop(%s, %s)"])
         self.assertTrue(h.SQL["queue"].endswith("FROM sys.queue('ALL')") and h.SQL["sessions"].endswith("FROM sys.sessions"))
+        self.assertEqual([h.SQL[k] for k in ("log_on", "log_off", "log_empty")],
+                         ["CALL sys.querylog_enable(%s)", "CALL sys.querylog_disable()", "CALL sys.querylog_empty()"])
+        self.assertEqual({v.split(" FROM ")[1] for v in h.SQL.values() if v.startswith("SELECT")},
+                         {"sys.queue('ALL')", "sys.sessions", "sys.querylog_catalog", "sys.querylog_calls"})
         self.assertEqual(h.STATUS_COMMAND, ["monetdb", "status", "-l"])
 
     def test_statements_are_run_only_from_the_list(self):
@@ -94,6 +110,44 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.ask(do="stop", database="webadmin", tag=1, user="x", started="x")["code"], "protected")
         self.assertEqual(self.ask(do="activity", database="old")["code"], "stopped")
         self.assertEqual(self.ask(do="activity", database="none")["code"], "unknown")
+        self.assertFalse(self.ran)
+
+    def new(self, **more):
+        r = self.ask(do="history", database="sales", minimum_ms=100, **more)
+        self.assertTrue(r["ok"], r)
+        return [q["id"] for q in r["queries"]]
+
+    def test_history_gives_each_query_once(self):
+        TEXTS.extend([(1, "etl", "select 1", "p", 5), (2, h.LOGIN, "select 2", "p", 5), (3, "ann", "alter user x with password 'hunter2'", "p", 5)])
+        CALLS.extend([call(1), call(2), call(3)])
+        r = self.ask(do="history", database="sales", minimum_ms=100)
+        self.assertEqual([q["id"] for q in r["queries"]], [1, 3])
+        self.assertNotIn("hunter2", json.dumps(r))
+        self.assertEqual(self.ran[0], (h.SQL["log_on"], (100,)))
+        self.assertEqual(self.new(), [])
+        CALLS.append(call(1))
+        self.assertEqual(self.new(), [1])
+        CALLS[:] = [call(3)]                  # MonetDB was restarted, so its log started again
+        self.assertEqual(self.new(), [3])
+
+    def test_history_empties_a_long_log_and_keeps_texts_of_running_queries(self):
+        TEXTS.append((9, "etl", "select slow", "p", 5))
+        CALLS.extend(call(9) for _ in range(h.EMPTY_AT))
+        self.assertEqual(len(self.new()), h.EMPTY_AT)
+        self.assertFalse(CALLS)
+        CALLS.append(call(9))                 # its text is no longer in MonetDB's log
+        self.assertEqual(self.new(), [9])
+
+    def test_history_off(self):
+        self.new()
+        self.ran.clear()
+        self.assertTrue(self.ask(do="history_off", database="sales")["ok"])
+        self.assertEqual(self.ran, [(h.SQL["log_off"], None), (h.SQL["log_empty"], None)])
+        self.assertFalse(self.ask(do="history_off", database="webadmin")["ok"])
+
+    def test_history_checks_its_request(self):
+        for bad in ({"database": "webadmin"}, {"minimum_ms": "0); drop table x"}, {"minimum_ms": -1}, {"minimum_ms": None}):
+            self.assertFalse(self.ask(**{"do": "history", "database": "sales", "minimum_ms": 0, **bad})["ok"], bad)
         self.assertFalse(self.ran)
 
     def test_passwords_are_hidden(self):

@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'queries', 'resources', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
+const PAGES = ['overview', 'queries', 'history', 'resources', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -186,14 +186,14 @@ async function refresh() {
 function openPage() {
   const p = page(); $('secret').hidden = true; $('secret').replaceChildren();
   if ($('q-ask').open) $('q-ask').close();
-  ['q-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
-  if (p === 'users') drawUsers(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') drawSettings();
+  ['q-err', 'h-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
+  if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') drawSettings();
   else if (p !== 'password') refresh();
 }
 
 function showSignIn(why) {
   me = null; nowData = null; if ($('q-ask').open) $('q-ask').close(); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
-  ['q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'kpis', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
+  ['h-rules', 'h-rows', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'kpis', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
 }
 function start(user) {
   me = user; $('signin').hidden = true; $('shell').hidden = false; $('si-pass').value = '';
@@ -203,6 +203,39 @@ function start(user) {
   document.querySelectorAll('[data-admin]').forEach((e) => { e.hidden = me.role !== 'admin' || me.must_change_password; });
   openPage();
 }
+const took = (us) => us < 1000 ? us + ' µs' : us < 1e6 ? (us / 1000).toFixed(us < 1e4 ? 1 : 0) + ' ms' : us < 6e7 ? (us / 1e6).toFixed(2) + ' s' : span(us / 1000);
+async function drawRules() {
+  const list = await api('/api/query-log'), admin = me.role === 'admin', pick = $('h-db'), was = pick.value;
+  pick.replaceChildren(...[['', 'All'], ...list.map((r) => [r.database, r.database])].map(([v, t]) => { const o = el('option', t); o.value = v; return o; })); pick.value = list.some((r) => r.database === was) ? was : '';
+  fill('h-rules', list, admin ? 5 : 4, 'There are no databases to show.', (r) => {
+    const status = !r.enabled ? 'Not collecting' : r.error ? r.error : r.read_at ? 'Working, last read ' + new Date(r.read_at).toLocaleTimeString() + (r.skipped ? '. ' + r.skipped + ' faster queries were left out, because there were too many' : '') : 'Starts within a minute';
+    const row = [r.database, el('span', r.enabled ? 'On' : 'Off', r.enabled ? 'good' : 'quiet'), r.enabled || !admin ? r.minimum_ms : '', el('span', status, r.enabled && r.error ? 'warning' : '')];
+    if (admin) {
+      let ms = null; if (!r.enabled) { ms = el('input'); ms.type = 'number'; ms.min = 0; ms.max = 3600000; ms.value = r.minimum_ms; ms.setAttribute('aria-label', 'Only from, ms, for ' + r.database); ms.style.width = '110px'; row[2] = ms; }
+      const b = el('button', r.enabled ? 'Turn off' : 'Turn on', 'btn'); b.type = 'button'; b.setAttribute('aria-label', b.textContent + ' for ' + r.database);
+      b.addEventListener('click', async () => {
+        message('h-err', ''); b.disabled = true;
+        try { await api('/api/query-log', 'PUT', { database: r.database, enabled: !r.enabled, minimum_ms: ms ? Number(ms.value) : r.minimum_ms }); }
+        catch (e) { message('h-err', e.reason === 'not_set_up' ? 'Monitoring is not set up for ' + r.database + ' yet. An administrator of the server can do this with: sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh ' + r.database : e.message); }
+        drawRules().catch(() => {});
+      });
+      row.push(b);
+    }
+    return row;
+  });
+}
+let found = 0;
+async function searchHistory(fresh) {
+  if (fresh) found = 0;
+  const q = new URLSearchParams({ database: $('h-db').value, hours: $('h-hours').value, user: $('h-user').value, search: $('h-text').value, minimum_ms: $('h-min').value || 0, slowest: !!$('h-order').value, offset: found });
+  const d = await api('/api/query-history?' + q), old = [...$('h-rows').children];
+  fill('h-rows', d.queries, 8, 'No queries found.', (r) => [when(r.started), r.database, r.user, took(r.run_us + r.ship_us), pct(r.cpu), pct(r.io), r.tuples == null ? '' : r.tuples.toLocaleString(), queryText(r.query)]);
+  if (!fresh) $('h-rows').prepend(...old);
+  found += d.queries.length; $('h-more').hidden = !d.more;
+}
+async function openHistory() { try { await drawRules(); await searchHistory(true); } catch (e) { if (me) message('h-err', e.status ? e.message : 'The portal service is not answering.'); } }
+$('h-more').addEventListener('click', () => searchHistory(false).catch((e) => message('h-err', e.message)));
+
 // Runs a form's work once, with the button off meanwhile, and shows what went wrong beside it
 function form(id, errId, work) {
   $(id).addEventListener('submit', async (ev) => {
@@ -212,6 +245,7 @@ function form(id, errId, work) {
 }
 form('signin-form', 'si-err', async () => { start(await api('/api/signin', 'POST', { user_name: $('si-name').value, password: $('si-pass').value })); });
 $('signout').addEventListener('click', async () => { try { await api('/api/signout', 'POST'); showSignIn(''); } catch (e) { if (me) message('offline', 'You are still signed in, because the portal service is not answering.'); } });
+form('h-form', 'h-err', () => searchHistory(true));
 form('pw-form', 'pw-err', async () => {
   message('pw-ok', '');
   if ($('pw-new').value !== $('pw-again').value) { const e = new Error('The new passwords differ.'); e.status = 400; throw e; }
@@ -250,7 +284,7 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Query history', refused: 'Refused' };
 let auditLast = null;
 async function drawAudit(fresh) {
   let list; try { list = await api('/api/audit?search=' + encodeURIComponent($('audit-q').value) + (fresh || !auditLast ? '' : '&before=' + auditLast)); } catch (e) { return message('audit-err', e.message); }
@@ -269,7 +303,7 @@ $('audit-more').addEventListener('click', () => drawAudit(false));
 
 let days = null, asking = 0;
 async function drawSettings() {
-  try { const d = await api('/api/settings'); days = d.query_history_days; $('set-days').value = days; $('set-hint').textContent = 'The default is ' + d.default_query_history_days + ' days. Older queries are removed.'; } catch (e) { message('set-err', e.message); }
+  try { const d = await api('/api/settings'); days = d.query_history_days; $('set-days').value = days; $('set-hint').textContent = 'The default is ' + d.default_query_history_days + ' days. Older queries are removed once a day.'; $('set-last').textContent = d.last_clean_up ? 'Last clean-up: ' + when(d.last_clean_up.at) + ', ' + d.last_clean_up.removed.toLocaleString() + ' queries older than ' + d.last_clean_up.days + ' days removed.' : 'No clean-up has run yet.'; } catch (e) { message('set-err', e.message); }
 }
 $('set-days').addEventListener('input', async () => {
   const n = Number($('set-days').value), turn = ++asking; message('set-ok', '');
@@ -277,7 +311,7 @@ $('set-days').addEventListener('input', async () => {
   if (n >= days) { $('set-hint').textContent = 'Nothing is removed by this change.'; return; }
   try { const d = await api('/api/settings/preview?days=' + n); if (turn === asking) $('set-hint').textContent = d.to_remove ? d.to_remove.toLocaleString() + ' stored queries are older than this and will be removed.' : 'No stored queries are older than this.'; } catch (e) { message('set-err', e.message); }
 });
-form('settings-form', 'set-err', async () => { const n = Number($('set-days').value); await api('/api/settings', 'PUT', { query_history_days: n }); days = n; message('set-ok', 'Saved.'); });
+form('settings-form', 'set-err', async () => { const n = Number($('set-days').value); await api('/api/settings', 'PUT', { query_history_days: n }); days = n; message('set-ok', 'Saved. Older queries are removed within a minute or two.'); });
 
 [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days']].forEach(([k, label]) => {
   const b = el('button', label); b.type = 'button'; b.setAttribute('aria-pressed', String(k === range));

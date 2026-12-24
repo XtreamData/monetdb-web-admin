@@ -10,6 +10,7 @@ A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases:
 
 - **Overview:** what needs attention, key figures and the state of each database
 - **Queries and sessions:** what runs and who is connected. Admins can pause, resume and stop a query
+- **Query history:** finished queries per database, with search. An Admin turns it on and chooses how long to keep it, 90 days by default
 - **System resources:** CPU, I/O wait, memory and disk over 1 hour, 24 hours or 7 days
 - **Databases:** state, starts, crashes, process, threads and memory
 

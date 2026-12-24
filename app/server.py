@@ -2,6 +2,7 @@
 import contextlib
 import datetime as dt
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -19,6 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 import auth as a
 import collector as c
 import helper_client
+import history as h
 import store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -30,11 +32,12 @@ CERT, KEY = os.environ.get("WEBADMIN_TLS_CERT"), os.environ.get("WEBADMIN_TLS_KE
 HOSTS = [h for h in os.environ.get("WEBADMIN_HOSTS", "").split(",") if h] + ["localhost", "127.0.0.1"]
 COOKIE = "__Host-webadmin"
 RANGES = {"1h": (3600, 15), "24h": (86400, 300), "7d": (7 * 86400, 1800)}   # length, bucket
-HISTORY_DAYS = 90                             # default for query history
 USER_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,49}")
 
 collector = c.Collector()
 auth = a.Auth()
+queries = h.QueryHistory(collector)
+collector.after_flush = queries.every_minute
 changing_users = threading.Lock()
 quit_event = threading.Event()
 
@@ -329,8 +332,11 @@ class Settings(Body):
 @app.get("/api/settings")
 def settings(_=Depends(admin)):
     try:
-        return {"query_history_days": int(store.settings().get("query_history_days", HISTORY_DAYS)),
-                "default_query_history_days": HISTORY_DAYS}
+        found = store.settings()
+        last = json.loads(found.get("last_clean_up", "null"))
+        return {"query_history_days": int(found.get("query_history_days", h.DEFAULT_DAYS)),
+                "default_query_history_days": h.DEFAULT_DAYS,
+                "last_clean_up": last and {"at": last["at"] + "Z", "removed": last["removed"], "days": last["days"]}}
     except Exception:
         log.exception("cannot read settings")
         raise HTTPException(503, "The settings are not reachable.") from None
@@ -439,6 +445,62 @@ def change_query(action: Literal["pause", "resume", "stop"], body: QueryAction, 
         raise
     auth.note(a.entry(me["user_name"], f"{action}_query", detail=f"{what}  {done['query'] or ''}"[:4000],
                       address=address(request)))
+
+
+@app.get("/api/query-log")
+def query_log(_=Depends(viewer)):
+    """For each database: is history collected, and does that work?"""
+    out = []
+    for d in (collector.latest or {}).get("databases") or []:
+        if d["name"] != c.DATABASE:
+            rule, state = queries.rules.get(d["name"]), queries.state.get(d["name"], {})
+            out.append({"database": d["name"], "enabled": bool(rule and rule["enabled"]),
+                        "minimum_ms": rule["minimum_ms"] if rule else h.DEFAULT_MINIMUM_MS,
+                        "read_at": iso(state.get("read_at")), "error": state.get("error"), "reason": state.get("reason"),
+                        "skipped": state.get("skipped", 0)})
+    return out
+
+
+class QueryLogRule(Body):
+    database: str = Field(max_length=255)
+    enabled: bool
+    minimum_ms: int = Field(ge=0, le=3600000)
+
+
+@app.put("/api/query-log")
+def change_query_log(body: QueryLogRule, request: Request, me=Depends(admin)):
+    rule = queries.rules.get(body.database)
+    if body.enabled:                          # also shows at once whether it works
+        ask_helper("history", database=body.database, minimum_ms=body.minimum_ms)
+    elif rule and rule["enabled"]:
+        try:
+            ask_helper("history_off", database=body.database)
+        except HTTPException as e:
+            # a stopped or deleted database has forgotten the log already
+            if (e.headers or {}).get("X-Reason") not in ("stopped", "unknown"):
+                raise
+    detail = f"{body.database}: {'on, from ' + str(body.minimum_ms) + ' ms' if body.enabled else 'off'}"
+
+    def work():
+        store.save_query_log_rule(body.database, body.enabled, body.minimum_ms, me["user_name"], a.entry(
+            me["user_name"], "change_query_log", detail=detail, address=address(request)))
+        queries.load()
+    saved(work)
+    queries.state.pop(body.database, None)
+
+
+@app.get("/api/query-history")
+def query_history(database: str = "", user: str = "", search: str = "", hours: int = 24, minimum_ms: int = 0,
+                  slowest: bool = False, offset: int = 0, _=Depends(viewer)):
+    if not (0 <= hours <= 87600 and 0 <= minimum_ms <= 86400000 and 0 <= offset <= 100000):
+        raise HTTPException(400, "Choose other limits.")
+    since = c.utcnow() - dt.timedelta(hours=hours) if hours else None
+    try:
+        rows = store.find_queries(database[:255], user.strip()[:255], search.strip()[:500], since, minimum_ms, slowest, offset, 51)
+    except Exception:
+        log.exception("cannot read query history")
+        raise HTTPException(503, "The query history is not reachable.") from None
+    return {"more": len(rows) > 50, "queries": [{**r, "started": iso(r["started"])} for r in rows[:50]]}
 
 
 # --- the page itself (no data in it) --------------------------------------------------------

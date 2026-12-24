@@ -1,7 +1,7 @@
 """The only part of the portal with administrator rights in MonetDB.
 
 The portal can ask it for the few things in ACTIONS, and for nothing else. It never takes SQL
-from the portal, has no action that reads or changes tables, and hides passwords in query texts.
+from the portal, has no action that reads or changes your tables, and hides passwords in query texts.
 It runs under its own Linux account, so the portal cannot read its password or change its code.
 """
 import json
@@ -25,6 +25,8 @@ CREDENTIALS = os.environ.get("WEBADMIN_HELPER_CREDENTIALS", "/etc/monetdb-webadm
 PORTAL_ACCOUNT = os.environ.get("WEBADMIN_PORTAL_ACCOUNT", "webadmin")
 PORTAL_DATABASE = "webadmin"                  # its queries hold password hashes, so nobody sees them
 LOGIN = "webadmin_helper"
+LONGEST_TEXT = 10000                         # characters kept of a query in the history
+EMPTY_AT = 2000                               # rows in MonetDB's query log before it is emptied
 KEEP_SECONDS = 2                              # several viewers share one answer
 
 # Every statement the helper can run. tests/test_helper.py checks that this list does not grow unnoticed.
@@ -37,6 +39,12 @@ SQL = {
     "pause": "CALL sys.pause(%s, %s)",
     "resume": "CALL sys.resume(%s, %s)",
     "stop": "CALL sys.stop(%s, %s)",
+    # MonetDB's own log of finished queries. It holds texts and times, no table data.
+    "log_on": "CALL sys.querylog_enable(%s)",
+    "log_off": "CALL sys.querylog_disable()",
+    "log_empty": "CALL sys.querylog_empty()",
+    "log_texts": "SELECT id, owner, query, pipe, optimize FROM sys.querylog_catalog",
+    "log_calls": "SELECT id, \"start\", \"stop\", tuples, run, ship, cpu, io FROM sys.querylog_calls",
 }
 STATUS_COMMAND = ["monetdb", "status", "-l"]
 DATABASE_NAME = re.compile(r"[A-Za-z0-9_-]{1,255}")
@@ -65,6 +73,7 @@ class Databases:
 
     def __init__(self):
         self.guard, self.locks, self.connections, self.answers = threading.Lock(), {}, {}, {}
+        self.logs = {}                        # per database: texts by id, and how many calls were handed over
 
     @staticmethod
     def status():
@@ -129,7 +138,7 @@ class Databases:
                     except Exception:
                         pass
                 # try once more if an old connection had gone, but never repeat an action
-                if fresh or attempt == 2 or any(k in ("pause", "resume", "stop") for k, *_ in steps):
+                if fresh or attempt == 2 or any(k in ("pause", "resume", "stop", "log_empty") for k, *_ in steps):
                     log.warning("%s: %s", name, e)
                     raise Refused("failed", "MonetDB did not accept this: " + str(e).strip()[:300]) from None
 
@@ -137,6 +146,32 @@ class Databases:
         keys = ("tag", "session", "user", "started", "status", "query", "finished", "workers", "memory_mb")
         rows = [dict(zip(keys, r)) for r in self.run(name, ("queue",))[0]]
         return [r for r in rows if r["user"] != LOGIN]
+
+
+    def new_history(self, name, minimum_ms):
+        """Finished queries since the last time. The caller holds the lock of this database."""
+        log_ = self.logs.setdefault(name, {"texts": {}, "seen": 0})
+        # Switched on every time, because MonetDB forgets it when the database restarts
+        _, texts, calls = self.run(name, ("log_on", minimum_ms), ("log_texts",), ("log_calls",))
+        for i, owner, query, pipe, optimize in texts:
+            if owner != LOGIN and query is not None:
+                log_["texts"][i] = (owner, hide_secrets(query)[:LONGEST_TEXT], pipe, optimize)
+        if len(calls) < log_["seen"]:         # the database was restarted, or someone emptied the log
+            log_["seen"] = 0
+        new, log_["seen"] = calls[log_["seen"]:], len(calls)
+        if max(len(texts), len(calls)) >= EMPTY_AT:
+            self.run(name, ("log_empty",))
+            log_["seen"] = 0
+            # A query that still runs is logged when it ends, but its text is gone by then. So keep recent texts.
+            for old in sorted(log_["texts"])[:-5000]:
+                del log_["texts"][old]
+        found = []
+        for i, start, stop, tuples, run, ship, cpu, io in new:
+            if i in log_["texts"]:
+                owner, query, pipe, optimize = log_["texts"][i]
+                found.append({"id": i, "user": owner, "query": query, "pipe": pipe, "optimize_us": optimize, "started": iso(start),
+                              "stopped": iso(stop), "tuples": tuples, "run_us": run, "ship_us": ship, "cpu": cpu, "io": io})
+        return found
 
 
 databases = Databases()
@@ -182,9 +217,28 @@ def change_query(action):
     return do
 
 
+def do_history(request):
+    name, minimum = request.get("database"), request.get("minimum_ms")
+    if type(minimum) is not int or not 0 <= minimum <= 86400000:
+        raise Refused("invalid", "The minimum duration is not valid.")
+    databases.check(name)
+    with databases.lock(name):
+        return {"queries": databases.new_history(name, minimum)}
+
+
+def do_history_off(request):
+    name = request.get("database")
+    databases.check(name)
+    with databases.lock(name):
+        databases.run(name, ("log_off",), ("log_empty",))
+        databases.logs.pop(name, None)
+    return {}
+
+
 # Everything the portal can ask for
 ACTIONS = {"status": do_status, "activity": do_activity,
-           "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop")}
+           "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
+           "history": do_history, "history_off": do_history_off}
 
 
 def answer(line):
