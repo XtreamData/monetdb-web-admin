@@ -6,7 +6,7 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 |---|---|---|
 | 1. Foundation | 5 of 5 | `██████████` |
 | 2. Sign-in and roles | 7 of 8 | `█████████░` |
-| 3. Queries and sessions | 1 of 6 | `██░░░░░░░░` |
+| 3. Queries and sessions | 4 of 6 | `███████░░░` |
 | 4. Databases and configuration | 0 of 4 | `░░░░░░░░░░` |
 | 5. Storage and backups | 0 of 5 | `░░░░░░░░░░` |
 | 6. Alerts and logs | 0 of 4 | `░░░░░░░░░░` |
@@ -39,9 +39,9 @@ People sign in with their own account. Two roles: Admin (DBA) and Viewer (DevOps
 
 See what runs, act on it, and look back.
 
-- [ ] Monitoring login with administrator rights ([#14](https://github.com/XtreamData/monetdb-web-admin/issues/14))
-- [ ] Live queries and sessions ([#15](https://github.com/XtreamData/monetdb-web-admin/issues/15))
-- [ ] Pause, resume and stop a query, and set session limits ([#16](https://github.com/XtreamData/monetdb-web-admin/issues/16))
+- [x] Monitoring login with administrator rights ([#14](https://github.com/XtreamData/monetdb-web-admin/issues/14))
+- [x] Live queries and sessions ([#15](https://github.com/XtreamData/monetdb-web-admin/issues/15))
+- [x] Pause, resume and stop a query ([#16](https://github.com/XtreamData/monetdb-web-admin/issues/16))
 - [ ] Collect query history ([#17](https://github.com/XtreamData/monetdb-web-admin/issues/17))
 - [ ] Remove query history after the chosen period ([#18](https://github.com/XtreamData/monetdb-web-admin/issues/18))
 - [x] Decide: may Viewers see query texts? ([#19](https://github.com/XtreamData/monetdb-web-admin/issues/19))
