@@ -2,7 +2,7 @@
 
 A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases: queries, sessions, system resources, storage, backups and settings.
 
-**Status: early development.** The first read-only screens work. There is no sign-in yet, so the portal answers only on the server it runs on.
+**Status: early development.** People can sign in from any browser on your network and look at the server and its databases. Managing databases comes next.
 
 ![Overview screen with sample data](docs/images/portal-overview.png)
 
@@ -11,6 +11,9 @@ A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases:
 - **Overview:** what needs attention, key figures and the state of each database
 - **System resources:** CPU, I/O wait, memory and disk over 1 hour, 24 hours or 7 days
 - **Databases:** state, starts, crashes, process, threads and memory
+
+- **Sign-in with two roles:** Admin (DBA) can look and act, Viewer (DevOps) can only look
+- **Users, audit log and settings,** for Admins
 
 What comes next is in the [roadmap](docs/ROADMAP.md).
 
@@ -35,23 +38,25 @@ bash scripts/create_databases.sh
 **3. The portal**
 
 ```bash
-sudo apt install python3-venv
-python3 -m venv venv
-venv/bin/pip install -r app/requirements.txt
-mkdir -p ~/.config/systemd/user
-cp deploy/monetdb-webadmin.service ~/.config/systemd/user/
-echo 'WEBADMIN_DBFARM=/mnt/data/monetdb/monetdb5/dbfarm' >> ~/.config/monetdb-webadmin/settings.env
-echo 'WEBADMIN_DATA_DIR=/mnt/data' >> ~/.config/monetdb-webadmin/settings.env
-systemctl --user daemon-reload
-systemctl --user enable --now monetdb-webadmin
-sudo loginctl enable-linger "$USER"
+bash scripts/deploy.sh
 ```
 
-**4. Open it** from your own computer through SSH, then go to <http://localhost:8090>:
+It sets up HTTPS, asks you to create the first Admin, starts the portal and shows its addresses. Port 8443 must be reachable from your network. MonetDB itself stays closed to the network.
 
-```bash
-ssh -L 8090:localhost:8090 you@your-server
-```
+**4. Trust the certificate.** The portal signs its own certificate, so browsers warn about it until they trust it. Copy `~/.config/monetdb-webadmin/tls/ca.crt` from the server and add it to the trusted root certificates of each computer. It can only vouch for this portal's names, not for other websites.
+
+On Windows, double-click the file, then choose *Install Certificate*, *Current User*, *Place all certificates in the following store* and *Trusted Root Certification Authorities*. Firefox may need it added in its own settings.
+
+## Update, go back, help
+
+| To | Run on the server |
+|---|---|
+| Update to the newest version, and renew the certificate if it ends within 30 days | `bash scripts/deploy.sh` |
+| Go back to an older version | `bash scripts/deploy.sh VERSION` |
+| Set a new password for someone who is locked out | `cd app && ../venv/bin/python manage.py reset-password NAME`, then `systemctl --user restart monetdb-webadmin` |
+| Read the portal's messages | `journalctl --user -u monetdb-webadmin` |
+
+Names, port and folders are in `~/.config/monetdb-webadmin/settings.env`. Run `deploy.sh` after a change.
 
 ## What is where
 
@@ -61,10 +66,10 @@ ssh -L 8090:localhost:8090 you@your-server
 | `sql/` | Tables of the history database |
 | `scripts/` | Installation and project scripts |
 | `deploy/` | Service definition |
-| `tests/` | Tests: `python -m unittest discover tests` |
+| `tests/` | Tests: `python -m unittest discover tests` (packages in `requirements-dev.txt`) |
 | `design/` | Source of the screen mock-up |
 | `docs/` | [Architecture](docs/architecture.md), [decisions](docs/decisions.md), [screens](docs/screens.md) and [roadmap](docs/ROADMAP.md) |
 
 ## Licence
 
-Not decided yet, see [the open question](https://github.com/XtreamData/monetdb-web-admin/issues?q=label%3Aquestion). This project is not part of or endorsed by the MonetDB Foundation.
+[Mozilla Public License 2.0](LICENSE), the same as MonetDB. This project is not part of or endorsed by the MonetDB Foundation.

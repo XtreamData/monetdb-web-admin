@@ -1,66 +1,370 @@
-"""MonetDB Web Admin, first slice: a read-only view of one server.
-
-Listens on this machine only. Run with: python server.py
-"""
+"""MonetDB Web Admin. Run with: python server.py"""
 import contextlib
 import datetime as dt
+import ipaddress
 import logging
 import os
+import re
+import subprocess
+import sys
+import threading
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+import auth as a
 import collector as c
+import store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("webadmin")
 HERE = os.path.dirname(os.path.abspath(__file__))
+BIND = os.environ.get("WEBADMIN_BIND", "127.0.0.1")
+PORT = int(os.environ.get("WEBADMIN_PORT", "8090"))
+CERT, KEY = os.environ.get("WEBADMIN_TLS_CERT"), os.environ.get("WEBADMIN_TLS_KEY")
+HOSTS = [h for h in os.environ.get("WEBADMIN_HOSTS", "").split(",") if h] + ["localhost", "127.0.0.1"]
+COOKIE = "__Host-webadmin"
 RANGES = {"1h": (3600, 15), "24h": (86400, 300), "7d": (7 * 86400, 1800)}   # length, bucket
+HISTORY_DAYS = 90                             # default for query history
+USER_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,49}")
+
 collector = c.Collector()
+auth = a.Auth()
+changing_users = threading.Lock()
+quit_event = threading.Event()
+
+
+def version():
+    try:
+        return subprocess.run(["git", "describe", "--tags", "--always", "--dirty"], cwd=HERE, capture_output=True,
+                              text=True, timeout=5).stdout.strip() or "unknown"
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+
+
+VERSION = version()
+
+
+def certificate_ends():
+    if not CERT:
+        return None
+    out = subprocess.run(["openssl", "x509", "-enddate", "-noout", "-in", CERT], capture_output=True, text=True, check=True)
+    return dt.datetime.strptime(out.stdout.strip().split("=", 1)[1], "%b %d %H:%M:%S %Y GMT")
+
+
+CERTIFICATE_ENDS = certificate_ends()
+
+
+def upkeep():
+    """Loads users again now and then, and saves audit entries that had to wait."""
+    while not quit_event.is_set():
+        try:
+            auth.load()
+            auth.save_notes()
+        except Exception as e:
+            log.warning("cannot read users, using the last known list: %s", e)
+        quit_event.wait(60 if auth.loaded else 5)
 
 
 @contextlib.asynccontextmanager
 async def lifespan(_):
+    threading.Thread(target=upkeep, name="upkeep", daemon=True).start()
     collector.start()
     yield
+    quit_event.set()
     collector.stop()
 
 
 app = FastAPI(title="MonetDB Web Admin", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-# Only answer when addressed as this machine, so another website cannot reach in through the browser
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
 @app.middleware("http")
-async def headers(request, call_next):
-    r = await call_next(request)
-    r.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';"
-                                            " connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+async def protect(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD") and origin != f"{request.url.scheme}://{request.headers.get('host')}":
+        r = JSONResponse({"detail": "This request did not come from the portal."}, 403)
+    else:
+        r = await call_next(request)
+    r.headers["Content-Security-Policy"] = (
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self';"
+        " form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     r.headers["X-Content-Type-Options"] = "nosniff"
+    r.headers["Referrer-Policy"] = "no-referrer"
     r.headers["Cache-Control"] = "no-store"
     return r
+
+
+# Only answer to the portal's own names, so another website cannot reach in through a browser
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
 
 
 def iso(t):
     return t.isoformat() + "Z" if t else None
 
 
+def address(request):
+    return request.client.host if request.client else None
+
+
+# --- who is asking ----------------------------------------------------------------
+
+def signed_in(request: Request):
+    user = auth.user_for(request.cookies.get(COOKIE), "x-background" not in request.headers)
+    if user is None:
+        raise HTTPException(401, "Sign in first.")
+    return user
+
+
+def viewer(user=Depends(signed_in)):
+    if user["must_change_password"]:
+        raise HTTPException(403, "Choose your own password first.")
+    if user["user_role"] not in a.ROLES:
+        raise HTTPException(403, "Your account has no role.")
+    return user
+
+
+def admin(request: Request, user=Depends(viewer)):
+    if user["user_role"] != "admin":
+        auth.note(a.entry(user["user_name"], "refused", "refused", f"{request.method} {request.url.path}"[:500],
+                          "Only an Admin may do this", address(request)))
+        raise HTTPException(403, "Only an Admin can do this.")
+    return user
+
+
+def about(user):
+    return {"user_name": user["user_name"], "display_name": user["display_name"], "role": user["user_role"],
+            "must_change_password": user["must_change_password"], "version": VERSION}
+
+
+def set_cookie(response, value):
+    response.set_cookie(COOKIE, value, max_age=a.LIFE_SECONDS, secure=True, httponly=True, samesite="strict", path="/")
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class SignIn(Body):
+    user_name: str = Field(max_length=200)
+    password: str = Field(max_length=1000)
+
+
+@app.post("/api/signin")
+def signin(body: SignIn, request: Request, response: Response):
+    ip, name = address(request), body.user_name.strip().lower()
+    if auth.blocked(name, ip):
+        raise HTTPException(429, "Too many wrong attempts. Wait 10 minutes and try again.")
+    if not auth.loaded:
+        raise HTTPException(503, "The portal cannot read its users yet, because its database is not reachable.")
+    cookie, user = auth.sign_in(name, body.password, ip)
+    if not cookie:
+        auth.note(a.entry(name, "sign_in", "failed", error="Wrong name or password, or a disabled account", address=ip))
+        raise HTTPException(401, "The user name or password is wrong.")
+    auth.note(a.entry(name, "sign_in", address=ip))
+    with contextlib.suppress(Exception):      # not worth refusing a sign-in for
+        store.change_user(user["user_id"], {"last_sign_in_at": c.utcnow()})
+    set_cookie(response, cookie)
+    return about(user)
+
+
+@app.post("/api/signout")
+def signout(request: Request, response: Response, user=Depends(signed_in)):
+    auth.end_session(request.cookies.get(COOKIE))
+    auth.note(a.entry(user["user_name"], "sign_out", address=address(request)))
+    response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict", path="/")
+
+
+@app.get("/api/me")
+def me(user=Depends(signed_in)):
+    return about(user)
+
+
+class NewPassword(Body):
+    current: str = Field(max_length=1000)
+    new: str = Field(max_length=1000)
+
+
+@app.post("/api/me/password")
+def my_password(body: NewPassword, request: Request, response: Response, user=Depends(signed_in)):
+    ip = address(request)
+    if auth.blocked(user["user_name"], ip):
+        raise HTTPException(429, "Too many wrong attempts. Wait 10 minutes and try again.")
+    cookie, _ = auth.sign_in(user["user_name"], body.current, ip)
+    if not cookie:
+        auth.note(a.entry(user["user_name"], "change_password", "failed", error="Wrong current password", address=ip))
+        raise HTTPException(400, "Your current password is wrong.")
+    auth.end_session(cookie)
+    problem = a.password_problem(body.new, user["user_name"])
+    if body.new == body.current:
+        problem = "Choose a password you are not using now."
+    if problem:
+        raise HTTPException(400, problem)
+    saved(lambda: store.change_user(user["user_id"], {"password_hash": a.hash_password(body.new),
+                                                      "must_change_password": False},
+                                    a.entry(user["user_name"], "change_password", address=ip)))
+    auth.end_sessions_of(user["user_id"])     # signs out everywhere else
+    set_cookie(response, auth.start_session(user["user_id"]))
+
+
+def saved(work):
+    """Runs a change and reloads users. Says so clearly if the database is not reachable."""
+    try:
+        work()
+        auth.load()
+    except HTTPException:
+        raise
+    except Exception:
+        log.exception("change not saved")
+        raise HTTPException(503, "Not saved. The portal's database is not reachable.") from None
+
+
+# --- users (Admin) ------------------------------------------------------------------
+
+class NewUser(Body):
+    user_name: str = Field(max_length=50)
+    display_name: str = Field(max_length=200)
+    role: str
+
+
+class UserChange(Body):
+    role: str | None = None
+    enabled: bool | None = None
+
+
+@app.get("/api/users")
+def list_users(_=Depends(admin)):
+    with auth.lock:
+        return [{"id": u["user_id"], "user_name": u["user_name"], "display_name": u["display_name"],
+                 "role": u["user_role"], "enabled": u["is_enabled"], "must_change_password": u["must_change_password"],
+                 "last_sign_in": iso(u["last_sign_in_at"])}
+                for u in sorted(auth.users.values(), key=lambda u: u["user_name"])]
+
+
+@app.post("/api/users")
+def new_user(body: NewUser, request: Request, me=Depends(admin)):
+    name, display = body.user_name.strip().lower(), body.display_name.strip()
+    if not USER_NAME.fullmatch(name):
+        raise HTTPException(400, "For the user name, use 2 to 50 letters, digits, dots, - or _.")
+    if body.role not in a.ROLES:
+        raise HTTPException(400, "Choose Admin or Viewer.")
+    with changing_users:
+        if any(u["user_name"] == name for u in auth.users.values()):
+            raise HTTPException(409, "That user name is taken.")
+        password = a.temporary_password()
+        saved(lambda: store.add_user(name, display or name, body.role, a.hash_password(password), True,
+                                     a.entry(me["user_name"], "create_user", detail=f"{name} as {body.role}",
+                                             address=address(request))))
+    return {"user_name": name, "temporary_password": password}
+
+
+def existing(user_id):
+    user = auth.users.get(user_id)
+    if user is None:
+        raise HTTPException(404, "That user does not exist.")
+    return user
+
+
+@app.patch("/api/users/{user_id}")
+def edit_user(user_id: int, body: UserChange, request: Request, me=Depends(admin)):
+    with changing_users:
+        user, changes, words = existing(user_id), {}, []
+        if body.role is not None and body.role != user["user_role"]:
+            if body.role not in a.ROLES:
+                raise HTTPException(400, "Choose Admin or Viewer.")
+            changes["user_role"] = body.role
+            words.append(f"role {body.role}")
+        if body.enabled is not None and body.enabled != user["is_enabled"]:
+            changes["is_enabled"] = body.enabled
+            words.append("enabled" if body.enabled else "disabled")
+        if not changes:
+            return
+        loses_admin = changes.get("user_role") == "viewer" or changes.get("is_enabled") is False
+        if user["user_role"] == "admin" and user["is_enabled"] and loses_admin and not auth.other_admins(user_id):
+            raise HTTPException(409, "This is the last Admin. Make someone else Admin first.")
+        saved(lambda: store.change_user(user_id, changes, a.entry(
+            me["user_name"], "change_user", detail=f"{user['user_name']}: {', '.join(words)}", address=address(request))))
+    if changes.get("is_enabled") is False:
+        auth.end_sessions_of(user_id)
+
+
+@app.post("/api/users/{user_id}/reset")
+def reset_user(user_id: int, request: Request, me=Depends(admin)):
+    with changing_users:
+        user = existing(user_id)
+        if user_id == me["user_id"]:
+            raise HTTPException(400, "Use Change password for your own account.")
+        password = a.temporary_password()
+        saved(lambda: store.change_user(user_id, {"password_hash": a.hash_password(password), "must_change_password": True},
+                                        a.entry(me["user_name"], "reset_password", detail=user["user_name"],
+                                                address=address(request))))
+    auth.end_sessions_of(user_id)
+    return {"user_name": user["user_name"], "temporary_password": password}
+
+
+# --- audit log and settings (Admin) ------------------------------------------------------
+
+@app.get("/api/audit")
+def audit(search: str = "", before: int = 2 ** 62, _=Depends(admin)):
+    try:
+        auth.save_notes()
+        rows = store.audit(search.strip()[:200], before, 50)
+    except Exception:
+        log.exception("cannot read the audit log")
+        raise HTTPException(503, "The audit log is not reachable.") from None
+    return [{**r, "at": iso(r["at"])} for r in rows]
+
+
+class Settings(Body):
+    query_history_days: int = Field(ge=1, le=3650)
+
+
+@app.get("/api/settings")
+def settings(_=Depends(admin)):
+    try:
+        return {"query_history_days": int(store.settings().get("query_history_days", HISTORY_DAYS)),
+                "default_query_history_days": HISTORY_DAYS}
+    except Exception:
+        log.exception("cannot read settings")
+        raise HTTPException(503, "The settings are not reachable.") from None
+
+
+@app.get("/api/settings/preview")
+def settings_preview(days: int, _=Depends(admin)):
+    if not 1 <= days <= 3650:
+        raise HTTPException(400, "Choose between 1 and 3650 days.")
+    try:
+        return {"to_remove": store.query_history_older_than(c.utcnow() - dt.timedelta(days=days))}
+    except Exception:
+        raise HTTPException(503, "The query history is not reachable.") from None
+
+
+@app.put("/api/settings")
+def save_settings(body: Settings, request: Request, me=Depends(admin)):
+    saved(lambda: store.save_setting("query_history_days", str(body.query_history_days), me["user_name"], a.entry(
+        me["user_name"], "change_setting", detail=f"query history period: {body.query_history_days} days",
+        address=address(request))))
+
+
+# --- readings (Viewer and Admin) -----------------------------------------------------------
+
 @app.get("/api/now")
-def now():
+def now(_=Depends(viewer)):
     r = collector.latest
     if r is None:
         raise HTTPException(503, "The first reading is not ready yet.")
     with collector.lock:
         waiting = len(collector.waiting)
     return {"server": c.SERVER_NAME, "cores": c.CORES, "dbfarm": c.DBFARM, "at": iso(r["at"]),
-            "host": r["host"], "databases": r["databases"],
-            "status_error": collector.status_error,
+            "host": r["host"], "databases": r["databases"], "status_error": collector.status_error,
+            "certificate_days": (CERTIFICATE_ENDS - c.utcnow()).days if CERTIFICATE_ENDS else None,
             "store": {"error": collector.store_error, "last": iso(collector.last_stored), "waiting": waiting}}
 
 
 @app.get("/api/history")
-def history(range: str = "1h"):
+def history(range: str = "1h", _=Depends(viewer)):
     if range not in RANGES:
         raise HTTPException(400, "Unknown range")
     length, step = RANGES[range]
@@ -75,8 +379,8 @@ def history(range: str = "1h"):
                         " FROM webadmin.host_metrics m JOIN webadmin.servers s ON s.server_id = m.server_id"
                         " WHERE s.server_name = %s AND m.collected_at >= %s", (c.SERVER_NAME, start))
             rows = cur.fetchall()
-    except Exception:
-        logging.getLogger("webadmin").exception("cannot read history")
+    except Exception as e:
+        log.warning("cannot read history: %s", e)
         error = "The history database cannot be reached. Showing only readings still in memory."
     stored = {r[0] for r in rows}
     with collector.lock:                       # add readings that are not stored yet
@@ -96,6 +400,8 @@ def history(range: str = "1h"):
             "points": points, "readings": len(rows), "error": error}
 
 
+# --- the page itself (no data in it) --------------------------------------------------------
+
 @app.get("/")
 def index():
     return FileResponse(os.path.join(HERE, "static", "index.html"))
@@ -106,5 +412,12 @@ def script():
     return FileResponse(os.path.join(HERE, "static", "app.js"), media_type="text/javascript")
 
 
+def main():
+    if not ipaddress.ip_address(BIND).is_loopback and not (CERT and KEY):
+        sys.exit("Refusing to open the portal to the network without HTTPS. Set WEBADMIN_TLS_CERT and WEBADMIN_TLS_KEY.")
+    uvicorn.run(app, host=BIND, port=PORT, ssl_certfile=CERT, ssl_keyfile=KEY, access_log=False,
+                proxy_headers=False, server_header=False)
+
+
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("WEBADMIN_PORT", "8090")), access_log=False)
+    main()

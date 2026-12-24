@@ -8,9 +8,12 @@
 | 2026-12-24 | Several people use the portal, in two roles: Admin (DBA) and Viewer (DevOps) | DevOps needs to look, only DBAs may act |
 | 2026-12-24 | Query history is kept for 90 days by default, and an Admin can change this in the portal | Query texts can hold personal or business data |
 | 2026-12-24 | Sign-in and roles are built before any action button and before network access | Until then anyone who reaches the portal can use it |
+| 2026-12-24 | Viewers may see query texts | Decided by the owner |
+| 2026-12-24 | The licence is MPL 2.0 | The same as MonetDB |
+| 2026-12-24 | The portal is reached from any browser on the network over HTTPS, not through SSH | More people use it |
+| 2026-12-24 | The portal signs its own certificate, limited to its own names | A public certificate needs a public domain name |
+| 2026-12-24 | Users are kept in memory as well as in `webadmin` | People can still sign in when MonetDB is down, which is when they need the portal |
 
 ## Still open
 
-- May Viewers see query texts?
-- Which licence?
 - Where are snapshots copied to, away from the data disk?

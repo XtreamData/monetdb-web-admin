@@ -39,14 +39,37 @@ code{font:12px "IBM Plex Mono",Consolas,monospace}
 .seg button{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border:0;background:#fff;color:#14211F;cursor:pointer}.seg button[aria-pressed=true]{background:#10302F;color:#fff}
 .notice{background:#FBF0DC;color:#5E3900;border-radius:8px;padding:12px 16px;margin-bottom:18px}
 [hidden]{display:none!important}
+.btn{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B7B2;background:#fff;color:#14211F;cursor:pointer}
+.btn:hover{background:#EDF2F0}.btn:disabled{color:#6B7773;cursor:default}.btn.main{background:#5B3F94;border-color:#5B3F94;color:#fff}.btn.main:hover{background:#4A327A}
+nav .btn{background:none;border-color:#4C716D;color:#fff;width:100%;margin-top:8px;text-align:left}nav .btn:hover{background:#1D4643}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px}
+input,select{font:inherit;height:36px;padding:0 10px;border:1px solid #7D8D88;border-radius:6px;background:#fff;color:#14211F;width:100%}
+input:focus-visible,select:focus-visible{outline:3px solid #C9B4F2;outline-offset:1px}
+.form{display:flex;flex-direction:column;gap:14px;max-width:380px}.inline{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}.inline label{flex:1 1 180px}
+.err{color:#A3283F;margin:0}.ok{color:#006455;margin:0}.hint{color:#55635F;font-size:13px;margin:0}
+.signin{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#10302F}
+.signin form{background:#fff;border-radius:10px;padding:28px;width:100%;max-width:360px}
+.secret{background:#EFEAF8;border-radius:8px;padding:14px 16px;margin-bottom:18px}.secret code{font-size:16px;user-select:all}
+td .btn{min-height:32px;padding:0 10px}td .acts{display:flex;flex-wrap:wrap;gap:6px}td select{width:110px;height:32px}
 </style>
 </head>
 <body>
-<div class="shell">
+<div class="signin" id="signin" hidden>
+<form class="form" id="signin-form">
+<h1>MonetDB Web Admin</h1>
+<label>User name<input id="si-name" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+<label>Password<input id="si-pass" type="password" autocomplete="current-password" required></label>
+<p class="err" id="si-err" role="alert" hidden></p>
+<button class="btn main">Sign in</button>
+</form>
+</div>
+<div class="shell" id="shell" hidden>
 <nav aria-label="Main">
 <div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="9" width="5" height="13" rx="1" fill="#6FC2B8"/><rect x="9.5" y="2" width="5" height="20" rx="1" fill="#C9B4F2"/><rect x="17" y="6" width="5" height="16" rx="1" fill="#6FC2B8"/></svg><div>MonetDB<br>Web Admin</div></div>
 <a href="#overview">Overview</a><a href="#resources">System resources</a><a href="#databases">Databases</a>
-<div class="meta"><div id="m-server"></div><div>Read-only</div><div id="m-at"></div></div>
+<div data-admin><a href="#users">Users</a><a href="#audit">Audit log</a><a href="#settings">Settings</a></div>
+<div class="meta"><div id="m-user"></div><div id="m-server"></div><div id="m-at"></div><div id="m-version"></div></div>
+<a href="#password">Change password</a><button class="btn" id="signout" type="button">Sign out</button>
 </nav>
 <main>
 <div class="notice" id="offline" role="status" hidden></div>
@@ -64,6 +87,45 @@ code{font:12px "IBM Plex Mono",Consolas,monospace}
 <section data-page="databases" hidden>
 <header><div><h1>Databases</h1><div class="sub">Everything monetdbd serves from this database farm</div></div></header>
 <div class="card"><div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col">Last start</th><th scope="col">Starts</th><th scope="col">Crashes</th><th scope="col">Process</th><th scope="col">Threads</th><th scope="col">Memory</th><th scope="col">Mapped</th></tr></thead><tbody id="db-long"></tbody></table></div></div>
+</section>
+<section data-page="users" hidden>
+<header><div><h1>Users</h1><div class="sub">Admins (DBA) can look and act. Viewers (DevOps) can only look.</div></div></header>
+<div class="secret" id="secret" role="status" hidden></div>
+<div class="card"><h2>Add a user</h2><form class="inline" id="user-form" style="margin-top:12px">
+<label>User name<input id="nu-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="50" required></label>
+<label>Full name<input id="nu-full" autocomplete="off" maxlength="200" required></label>
+<label>Role<select id="nu-role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label>
+<button class="btn main">Add user</button></form></div>
+<p class="err" id="user-err" role="alert" hidden></p>
+<div class="card"><div class="scroll"><table><thead><tr><th scope="col">User name</th><th scope="col">Full name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last sign-in</th><th scope="col">Actions</th></tr></thead><tbody id="user-rows"></tbody></table></div></div>
+</section>
+<section data-page="audit" hidden>
+<header><div><h1>Audit log</h1><div class="sub">Who did what, newest first</div></div></header>
+<form class="card inline" id="audit-form"><label>Find a user, action or detail<input id="audit-q" type="search" maxlength="200"></label><button class="btn">Search</button></form>
+<p class="err" id="audit-err" role="alert" hidden></p>
+<div class="card"><div class="scroll"><table><thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Action</th><th scope="col">Detail</th><th scope="col">Result</th><th scope="col">From</th></tr></thead><tbody id="audit-rows"></tbody></table></div><button class="btn" id="audit-more" type="button" hidden>Show older</button></div>
+</section>
+<section data-page="settings" hidden>
+<header><div><h1>Settings</h1><div class="sub">Settings of this portal</div></div></header>
+<form class="card form" id="settings-form" style="max-width:none">
+<h2>Query history</h2>
+<label style="max-width:240px">Keep for, days<input id="set-days" type="number" min="1" max="3650" required></label>
+<p class="hint" id="set-hint" aria-live="polite"></p>
+<p class="err" id="set-err" role="alert" hidden></p><p class="ok" id="set-ok" role="status" hidden></p>
+<div><button class="btn main">Save</button></div>
+</form>
+</section>
+<section data-page="password" hidden>
+<header><div><h1>Change password</h1><div class="sub" id="pw-why"></div></div></header>
+<form class="card form" id="pw-form">
+<input type="text" id="pw-user" autocomplete="username" hidden>
+<label>Current password<input id="pw-old" type="password" autocomplete="current-password" required></label>
+<label>New password<input id="pw-new" type="password" autocomplete="new-password" minlength="12" required></label>
+<label>New password again<input id="pw-again" type="password" autocomplete="new-password" required></label>
+<p class="hint">At least 12 characters. You are signed out on your other devices.</p>
+<p class="err" id="pw-err" role="alert" hidden></p><p class="ok" id="pw-ok" role="status" hidden></p>
+<div><button class="btn main">Change password</button></div>
+</form>
 </section>
 </main>
 </div>

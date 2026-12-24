@@ -13,12 +13,16 @@ The mock-up shows where the portal is heading. All figures in it are sample data
 | Configuration | `monetdb get all`, `monetdbd get all` | `monetdb set`, `monetdbd set` | 4 |
 | Logs and tracing | MonetDB log, `logging.compinfo` | `logging.setcomplevel`, `logging.resetlayerlevel` | 6 |
 
-New in milestone 2, not in the mock-up yet: sign-in, users, audit log and portal settings.
+Added in milestone 2, not in the mock-up: sign-in, users, audit log and portal settings.
 
 ## Working now
 
 ![System resources](images/portal-resources.png)
 ![Databases](images/portal-databases.png)
+![Sign-in](images/portal-signin.png)
+![Users](images/portal-users.png)
+![Audit log](images/portal-audit.png)
+![Settings](images/portal-settings.png)
 
 ## Mock-up
 

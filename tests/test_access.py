@@ -1,0 +1,194 @@
+"""Sign-in, roles, users and settings, with a stand-in for the database."""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
+import auth as a  # noqa: E402
+import collector as c  # noqa: E402
+import server  # noqa: E402
+import store  # noqa: E402
+from fastapi.routing import APIRoute  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+GOOD = "correct horse battery"
+HASH = a.hash_password(GOOD)
+ORIGIN = {"origin": "https://localhost"}
+
+
+class FakeStore:
+    def __init__(self):
+        self.rows, self.log, self.values, self.down = [], [], {}, False
+
+    def check(self):
+        if self.down:
+            raise OSError("down")
+
+    def users(self):
+        self.check()
+        return [dict(u) for u in self.rows]
+
+    def add_user(self, name, display, role, password_hash, must_change, audit=None):
+        self.check()
+        self.rows.append(dict(user_id=len(self.rows) + 1, user_name=name, display_name=display, user_role=role,
+                              password_hash=password_hash, must_change_password=must_change, is_enabled=True,
+                              created_at=c.utcnow(), last_sign_in_at=None))
+        self.log += [audit] if audit else []
+
+    def change_user(self, user_id, changes, audit=None):
+        self.check()
+        self.rows[user_id - 1].update(changes)
+        self.log += [audit] if audit else []
+
+    def add_audit(self, entries):
+        self.check()
+        self.log += entries
+
+    def audit(self, search, before, limit):
+        self.check()
+        return [{**e, "id": 1} for e in self.log]
+
+    def settings(self):
+        self.check()
+        return dict(self.values)
+
+    def save_setting(self, name, value, user, audit=None):
+        self.check()
+        self.values[name] = value
+        self.log.append(audit)
+
+    def query_history_older_than(self, moment):
+        return 7
+
+
+class Access(unittest.TestCase):
+    def setUp(self):
+        self.store = FakeStore()
+        for n in ("users", "add_user", "change_user", "add_audit", "audit", "settings", "save_setting",
+                  "query_history_older_than"):
+            old = getattr(store, n)
+            setattr(store, n, getattr(self.store, n))
+            self.addCleanup(setattr, store, n, old)
+        self.store.add_user("ada", "Ada", "admin", HASH, False)
+        self.store.add_user("vic", "Vic", "viewer", HASH, False)
+        old = server.auth
+        server.auth = a.Auth()
+        self.addCleanup(setattr, server, "auth", old)
+        server.auth.load()
+
+    def client(self, name=None, password=GOOD):
+        t = TestClient(server.app, base_url="https://localhost", headers=ORIGIN)
+        if name:
+            r = t.post("/api/signin", json={"user_name": name, "password": password})
+            self.assertEqual(r.status_code, 200, r.text)
+        return t
+
+    def routes(self):
+        for r in server.app.routes:
+            if isinstance(r, APIRoute) and r.path.startswith("/api/"):
+                for m in r.methods:
+                    yield m, r.path.replace("{user_id}", "1")
+
+    def test_nothing_is_served_without_signing_in(self):
+        for method, path in self.routes():
+            if path != "/api/signin":
+                self.assertEqual(self.client().request(method, path).status_code, 401, f"{method} {path}")
+
+    def test_viewer_can_only_look(self):
+        t, own = self.client("vic"), {"/api/signin", "/api/signout", "/api/me/password"}
+        for method, path in self.routes():
+            if method != "GET" and path not in own:
+                self.assertEqual(t.request(method, path, json={}).status_code, 403, f"{method} {path}")
+        for path in ("/api/users", "/api/audit", "/api/settings", "/api/settings/preview?days=1"):
+            self.assertEqual(t.get(path).status_code, 403, path)
+        self.assertTrue(any(e["action"] == "refused" and e["user"] == "vic" for e in self.store.log))
+
+    def test_wrong_passwords_are_refused_and_then_slowed_down(self):
+        t = self.client()
+        for _ in range(a.TRIES_PER_PERSON):
+            self.assertEqual(t.post("/api/signin", json={"user_name": "ada", "password": "wrong"}).status_code, 401)
+        self.assertEqual(t.post("/api/signin", json={"user_name": "ada", "password": GOOD}).status_code, 429)
+        self.assertEqual(sum(e["outcome"] == "failed" for e in self.store.log), a.TRIES_PER_PERSON)
+
+    def test_unknown_user_gets_the_same_answer(self):
+        t = self.client()
+        x, y = (t.post("/api/signin", json={"user_name": n, "password": "wrong"}) for n in ("ada", "nobody"))
+        self.assertEqual((x.status_code, x.text), (y.status_code, y.text))
+
+    def test_other_websites_are_refused(self):
+        t = self.client("ada")
+        for headers in ({"origin": "https://evil.example"}, {"origin": "null"}):
+            self.assertEqual(t.post("/api/signout", headers=headers).status_code, 403)
+        self.assertEqual(t.get("/api/me", headers={"host": "evil.example"}).status_code, 400)
+
+    def test_cookie_is_protected(self):
+        r = self.client().post("/api/signin", json={"user_name": "ada", "password": GOOD})
+        text = r.headers["set-cookie"].lower()
+        for word in ("httponly", "secure", "samesite=strict", "path=/"):
+            self.assertIn(word, text)
+
+    def test_sign_out_ends_the_session(self):
+        t = self.client("ada")
+        cookie = t.cookies[server.COOKIE]
+        t.post("/api/signout")
+        self.assertEqual(self.client().get("/api/me", headers={"cookie": f"{server.COOKIE}={cookie}"}).status_code, 401)
+
+    def test_unused_session_ends_even_if_the_page_keeps_refreshing(self):
+        t = self.client("ada")
+        s = next(iter(server.auth.sessions.values()))
+        s["used"] -= a.IDLE_SECONDS - 5
+        self.assertEqual(t.get("/api/me", headers={"x-background": "1"}).status_code, 200)
+        s["used"] -= 10
+        self.assertEqual(t.get("/api/me").status_code, 401)
+
+    def test_new_user_must_choose_a_password(self):
+        boss = self.client("ada")
+        r = boss.post("/api/users", json={"user_name": "Neo", "display_name": "Neo", "role": "viewer"})
+        first = r.json()["temporary_password"]
+        t = self.client("neo", first)
+        self.assertEqual(t.get("/api/now").status_code, 403)
+        self.assertEqual(t.post("/api/me/password", json={"current": first, "new": "short"}).status_code, 400)
+        self.assertEqual(t.post("/api/me/password", json={"current": first, "new": "a much longer one"}).status_code, 200)
+        self.assertFalse(t.get("/api/me").json()["must_change_password"])
+        self.assertNotIn(first, str(self.store.log))
+
+    def test_role_change_and_disabling_work_at_once(self):
+        boss, t = self.client("ada"), self.client("vic")
+        boss.patch("/api/users/2", json={"role": "admin"})
+        self.assertEqual(t.get("/api/users").status_code, 200)
+        boss.patch("/api/users/2", json={"enabled": False})
+        self.assertEqual(t.get("/api/me").status_code, 401)
+
+    def test_last_admin_stays(self):
+        boss = self.client("ada")
+        for change in ({"role": "viewer"}, {"enabled": False}):
+            self.assertEqual(boss.patch("/api/users/1", json=change).status_code, 409)
+
+    def test_database_down(self):
+        t = self.client("ada")
+        self.store.down = True
+        self.assertEqual(self.client("vic").get("/api/me").status_code, 200)     # known users can still sign in
+        self.assertEqual(t.put("/api/settings", json={"query_history_days": 30}).status_code, 503)
+        waiting = len(server.auth.unsaved)
+        self.assertTrue(waiting)
+        self.store.down = False
+        server.auth.save_notes()
+        self.assertFalse(server.auth.unsaved)
+
+    def test_history_period(self):
+        t = self.client("ada")
+        self.assertEqual(t.get("/api/settings").json()["query_history_days"], 90)
+        for bad in (0, 3651, "30", 1.5):
+            self.assertEqual(t.put("/api/settings", json={"query_history_days": bad}).status_code, 422, bad)
+        self.assertEqual(t.put("/api/settings", json={"query_history_days": 30}).status_code, 200)
+        self.assertEqual(t.get("/api/settings").json()["query_history_days"], 30)
+
+    def test_no_network_without_https(self):
+        old, server.BIND = server.BIND, "0.0.0.0"
+        self.addCleanup(setattr, server, "BIND", old)
+        with self.assertRaises(SystemExit):
+            server.main()
+
+
+if __name__ == "__main__":
+    unittest.main()

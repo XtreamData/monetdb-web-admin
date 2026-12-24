@@ -26,6 +26,7 @@ DATA_DIR = os.environ.get("WEBADMIN_DATA_DIR", DBFARM)      # any folder on the 
 STATUS_CMD = os.environ.get("WEBADMIN_STATUS_CMD", "monetdb status -l").split()
 CRED_FILE = os.path.expanduser(
     os.environ.get("WEBADMIN_CREDENTIALS", "~/.config/monetdb-webadmin/portal"))
+DATABASE = os.environ.get("WEBADMIN_DATABASE", "webadmin")
 SERVER_NAME = os.environ.get("WEBADMIN_SERVER_NAME", socket.gethostname())
 PAGE = os.sysconf("SC_PAGE_SIZE")
 TICKS = os.sysconf("SC_CLK_TCK")
@@ -43,7 +44,7 @@ def connect():
             key, sep, val = line.rstrip("\n").partition("=")
             if sep:
                 login[key] = val
-    return pymonetdb.connect("webadmin", hostname="localhost", port=50000,
+    return pymonetdb.connect(DATABASE, hostname="localhost", port=50000,
                              username=login["user"], password=login["password"],
                              connect_timeout=10)
 
