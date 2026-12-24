@@ -47,6 +47,13 @@ class History(unittest.TestCase):
         self.assertEqual(self.asked, [("history", {"database": "sales", "minimum_ms": 50})])
         self.assertEqual([r[:4] for r in self.stored], [(4, 1, "etl", dt.datetime(2026, 5, 1, 10, 0, 0, 500000))])
 
+    def test_stopped_queries_are_added_only_where_collecting(self):
+        self.q.load()
+        for name in ("sales", "off", "other"):
+            self.q.add_stopped(name, 7, "etl", "2026-05-01T11:59:00Z", "select slow")
+        self.q.save()
+        self.assertEqual([(r[0], r[1], r[8], r[13]) for r in self.stored], [(4, 7, 60000000, "stopped")])
+
     def test_queries_wait_while_the_database_is_down(self):
         self.down, self.found = True, [query(1)]
         self.q.every_minute()

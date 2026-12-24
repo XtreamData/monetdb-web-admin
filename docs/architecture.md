@@ -50,6 +50,7 @@ What it does not cover:
 - An Admin turns it on per database, with a minimum duration. It is off at first.
 - Once a minute the helper reads MonetDB's query log, and the portal stores the new queries in `webadmin`. The helper turns the log on again every time, because MonetDB forgets it when a database restarts.
 - The helper empties MonetDB's log after 2,000 rows, because it grows without limit. If you use this log yourself, leave history off for that database.
+- MonetDB logs a query only when it ends normally. The portal adds the ones that are stopped in the portal itself. Queries that end with an error, a timeout or a lost connection are missing.
 - Queries that finish while the log is emptied, or just before a database stops, can be missing. At most 5,000 a minute are kept per database, the slowest first.
 - Older queries are removed once a day, after the period in Settings.
 - Query texts can hold business data. Everyone who can sign in can read them.

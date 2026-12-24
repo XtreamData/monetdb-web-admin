@@ -45,6 +45,8 @@ class QueryHistory:
         try:
             found = helper_client.ask("history", database=name, minimum_ms=minimum_ms)["queries"]
         except helper_client.HelperError as e:
+            if self.state.get(name, {}).get("error") != str(e):
+                log.warning("cannot read the query log of %s: %s", name, e)
             self.state[name] = {**self.state.get(name, {}), "error": str(e), "reason": e.code}
             return
         skipped = max(0, len(found) - MOST_PER_MINUTE)
@@ -53,13 +55,23 @@ class QueryHistory:
         self.waiting.extend((name, q) for q in found)
         self.state[name] = {"read_at": c.utcnow(), "error": None, "reason": None, "skipped": skipped}
 
+    def add_stopped(self, name, tag, user, started, query):
+        """MonetDB logs a query as its last step, which a stopped query never reaches."""
+        if self.rules.get(name, {}).get("enabled"):
+            now = c.utcnow()
+            began = dt.datetime.fromisoformat(started.rstrip("Z"))
+            self.waiting.append((name, {
+                "id": tag, "user": user, "query": query or "", "pipe": None, "optimize_us": None, "started": started,
+                "stopped": now.isoformat() + "Z", "tuples": None, "run_us": max(0, int((now - began).total_seconds() * 1e6)),
+                "ship_us": 0, "cpu": None, "io": None, "outcome": "stopped"}))
+
     def save(self):
         ids, batch = self.collector.db_ids, list(self.waiting)
 
         def moment(text):
             return dt.datetime.fromisoformat(text.rstrip("Z")) if text else None
         rows = [(ids[name], q["id"], q["user"], moment(q["started"]), moment(q["stopped"]), q["query"], q["pipe"],
-                 q["optimize_us"], q["run_us"], q["ship_us"], q["tuples"], q["cpu"], q["io"])
+                 q["optimize_us"], q["run_us"], q["ship_us"], q["tuples"], q["cpu"], q["io"], q.get("outcome"))
                 for name, q in batch if name in ids]
         if batch and not ids:
             return                            # the portal's database has not been reached yet

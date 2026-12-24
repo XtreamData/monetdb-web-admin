@@ -65,10 +65,10 @@ try:
         cur.execute("SELECT database_id FROM webadmin.monitored_databases WHERE database_name = %s", (NAME,))
         i = cur.fetchone()[0]
     now, old = c.utcnow(), dt.datetime(2001, 1, 1, 0, 0, 0, 250000)
-    store.add_queries([(i, 1, NAME, now, now, odd, "default_pipe", 10, 5000000, 20, 7, 90, None),
-                       (i, 2, NAME, old, None, "select 2", None, None, 9000000, 0, None, None, None)])
+    store.add_queries([(i, 1, NAME, now, now, odd, "default_pipe", 10, 5000000, 20, 7, 90, None, None),
+                       (i, 2, NAME, old, None, "select 2", None, None, 9000000, 0, None, None, None, "stopped")])
     got = store.find_queries(user=NAME, slowest=True)
-    assert [q["run_us"] for q in got] == [9000000, 5000000] and got[0]["started"] == old and got[1]["query"] == odd, got
+    assert [(q["run_us"], q["outcome"]) for q in got] == [(9000000, "stopped"), (5000000, None)] and got[0]["started"] == old and got[1]["query"] == odd, got
     assert len(store.find_queries(NAME, NAME, "100% _ODD_", now - dt.timedelta(hours=1), 5000)) == 1
     assert not store.find_queries(NAME, minimum_ms=10000) and len(store.find_queries(NAME, limit=1, offset=1)) == 1
     assert store.query_history_older_than(dt.datetime(2002, 1, 1)) == 1

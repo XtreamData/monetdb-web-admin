@@ -143,8 +143,8 @@ def save_query_log_rule(database, enabled, minimum_ms, user, audit=None):
 def add_queries(rows):
     with transaction() as cur:
         cur.executemany("INSERT INTO webadmin.query_history (database_id, query_id, query_owner, started_at, stopped_at,"
-                        " query_text, optimizer_pipe, optimize_usec, run_usec, ship_usec, result_tuples, cpu_pct, io_wait_pct)"
-                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+                        " query_text, optimizer_pipe, optimize_usec, run_usec, ship_usec, result_tuples, cpu_pct, io_wait_pct,"
+                        " outcome) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
 
 
 def find_queries(database=None, user=None, search=None, since=None, minimum_ms=0, slowest=False, offset=0, limit=50):
@@ -159,10 +159,10 @@ def find_queries(database=None, user=None, search=None, since=None, minimum_ms=0
     order = "q.run_usec + q.ship_usec DESC, q.started_at DESC" if slowest else "q.started_at DESC, q.query_id DESC"
     with transaction() as cur:
         cur.execute("SELECT d.database_name, q.query_owner, q.started_at, q.query_text, q.optimize_usec, q.run_usec,"
-                    " q.ship_usec, q.result_tuples, q.cpu_pct, q.io_wait_pct FROM webadmin.query_history q"
+                    " q.ship_usec, q.result_tuples, q.cpu_pct, q.io_wait_pct, q.outcome FROM webadmin.query_history q"
                     " JOIN webadmin.monitored_databases d ON d.database_id = q.database_id"
                     f" WHERE {' AND '.join(where)} ORDER BY {order} LIMIT {int(limit)} OFFSET {int(offset)}", tuple(args))
-        keys = ("database", "user", "started", "query", "optimize_us", "run_us", "ship_us", "tuples", "cpu", "io")
+        keys = ("database", "user", "started", "query", "optimize_us", "run_us", "ship_us", "tuples", "cpu", "io", "outcome")
         return [dict(zip(keys, r)) for r in cur.fetchall()]
 
 

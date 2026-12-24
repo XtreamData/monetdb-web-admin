@@ -445,6 +445,8 @@ def change_query(action: Literal["pause", "resume", "stop"], body: QueryAction, 
         raise
     auth.note(a.entry(me["user_name"], f"{action}_query", detail=f"{what}  {done['query'] or ''}"[:4000],
                       address=address(request)))
+    if action == "stop":
+        queries.add_stopped(body.database, body.tag, body.user, body.started, done["query"])
 
 
 @app.get("/api/query-log")

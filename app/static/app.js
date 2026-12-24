@@ -176,6 +176,7 @@ async function refresh() {
   try {
     nowData = await api('/api/now'); drawNow(nowData);
     if (me && page() === 'queries') await drawQueries();
+    if (me && page() === 'history' && !$('h-rules').contains(document.activeElement)) await drawRules();
     if (me && page() === 'resources' && !document.querySelector('.area:hover')) await drawHistory();
     $('offline').hidden = true;
   } catch (e) {
@@ -229,7 +230,7 @@ async function searchHistory(fresh) {
   if (fresh) found = 0;
   const q = new URLSearchParams({ database: $('h-db').value, hours: $('h-hours').value, user: $('h-user').value, search: $('h-text').value, minimum_ms: $('h-min').value || 0, slowest: !!$('h-order').value, offset: found });
   const d = await api('/api/query-history?' + q), old = [...$('h-rows').children];
-  fill('h-rows', d.queries, 8, 'No queries found.', (r) => [when(r.started), r.database, r.user, took(r.run_us + r.ship_us), pct(r.cpu), pct(r.io), r.tuples == null ? '' : r.tuples.toLocaleString(), queryText(r.query)]);
+  fill('h-rows', d.queries, 8, 'No queries found. A query appears here within a minute or two after it has ended, if collecting was on when it started.', (r) => [when(r.started), r.database, r.user, took(r.run_us + r.ship_us) + (r.outcome === 'stopped' ? ', stopped' : ''), pct(r.cpu), pct(r.io), r.tuples == null ? 'None' : r.tuples.toLocaleString(), queryText(r.query)]);
   if (!fresh) $('h-rows').prepend(...old);
   found += d.queries.length; $('h-more').hidden = !d.more;
 }
