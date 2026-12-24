@@ -50,7 +50,10 @@ WEBADMIN_TLS_KEY=$CONF/tls/portal.key
 EOF
   )
 fi
-set -a; . "$SETTINGS"; set +a
+set -a
+# shellcheck source=/dev/null
+. "$SETTINGS"
+set +a
 if [ ! -f "$CONF/tls/portal.crt" ] || ! openssl x509 -checkend 2592000 -noout -in "$CONF/tls/portal.crt" > /dev/null \
    || [ "$WEBADMIN_HOSTS" != "$(cat "$CONF/tls/names")" ]; then
   IFS=, read -ra names <<< "$WEBADMIN_HOSTS"
