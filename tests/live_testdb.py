@@ -23,6 +23,7 @@ def clean():
         cur.execute("DELETE FROM webadmin.portal_settings WHERE setting_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.query_log_rules WHERE database_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.query_history WHERE query_owner = %s", (NAME,))
+        cur.execute("DELETE FROM webadmin.alerts WHERE alert_key = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.monitored_databases WHERE database_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.servers WHERE server_name = %s", (NAME,))
 
@@ -71,9 +72,33 @@ try:
     assert [(q["run_us"], q["outcome"]) for q in got] == [(9000000, "stopped"), (5000000, None)] and got[0]["started"] == old and got[1]["query"] == odd, got
     assert len(store.find_queries(NAME, NAME, "100% _ODD_", now - dt.timedelta(hours=1), 5000)) == 1
     assert not store.find_queries(NAME, minimum_ms=10000) and len(store.find_queries(NAME, limit=1, offset=1)) == 1
+    store.add_queries([(i, 1, NAME, now, now, "again", None, 1, 1, 1, 1, 1, 1, None)])
+    assert len(store.find_queries(NAME)) == 2, "a query was stored twice"
     assert store.query_history_older_than(dt.datetime(2002, 1, 1)) == 1
     assert store.remove_queries_older_than(dt.datetime(2002, 1, 1)) == 1
     assert len(store.find_queries(NAME)) == 1
+
+    rules = store.alert_rules()
+    assert set(rules) == {"long_query_minutes", "disk_free_pct", "disk_growth_gb", "memory_used_pct", "database_crashed"}, rules
+    before = rules["disk_growth_gb"]
+    store.save_alert_rule("disk_growth_gb", 33, False)
+    try:
+        assert (store.alert_rules()["disk_growth_gb"]["threshold"], store.alert_rules()["disk_growth_gb"]["enabled"]) == (33, False)
+    finally:
+        store.save_alert_rule("disk_growth_gb", before["threshold"], before["enabled"])
+    with store.transaction() as cur:
+        cur.execute("SELECT server_id FROM webadmin.servers WHERE server_name = %s", (NAME,))
+        server = cur.fetchone()[0]
+    alert = {"key": NAME, "rule_id": before["rule_id"], "severity": "warning", "message": odd, "raised_at": now, "cleared_at": None}
+    store.save_alert(alert, server, i)
+    mine = [x for x in store.open_alerts() if x["key"] == NAME]
+    assert [(x["database"], x["message"], x["raised_at"], x["metric"]) for x in mine] == [(NAME, odd, now, "disk_growth_gb")], mine
+    store.save_alert({**alert, "cleared_at": now}, server, i)
+    assert not [x for x in store.open_alerts() if x["key"] == NAME]
+    assert len([x for x in store.past_alerts() if x["key"] == NAME]) == 1
+    store.save_alert({**alert, "raised_at": old, "cleared_at": old}, server, i)
+    store.remove_queries_older_than(dt.datetime(2002, 1, 1))
+    assert len([x for x in store.past_alerts() if x["key"] == NAME]) == 1
 finally:
     clean()
 print("All live checks passed.")

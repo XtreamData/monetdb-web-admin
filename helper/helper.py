@@ -64,6 +64,11 @@ def hide_secrets(query):
     return query
 
 
+def number(oid):
+    """MonetDB gives the numbers in its query log as text, such as 315@0."""
+    return int(str(oid).split("@")[0])
+
+
 def iso(t):
     return t.isoformat() + "Z" if t else None
 
@@ -153,7 +158,8 @@ class Databases:
         log_ = self.logs.setdefault(name, {"texts": {}, "seen": 0})
         # Switched on every time, because MonetDB forgets it when the database restarts
         _, texts, calls = self.run(name, ("log_on", minimum_ms), ("log_texts",), ("log_calls",))
-        for i, owner, query, pipe, optimize in texts:
+        for oid, owner, query, pipe, optimize in texts:
+            i = number(oid)
             if owner != LOGIN and query is not None:
                 log_["texts"][i] = (owner, hide_secrets(query)[:LONGEST_TEXT], pipe, optimize)
         if len(calls) < log_["seen"]:         # the database was restarted, or someone emptied the log
@@ -166,7 +172,8 @@ class Databases:
             for old in sorted(log_["texts"])[:-5000]:
                 del log_["texts"][old]
         found = []
-        for i, start, stop, tuples, run, ship, cpu, io in new:
+        for oid, start, stop, tuples, run, ship, cpu, io in new:
+            i = number(oid)
             if i in log_["texts"]:
                 owner, query, pipe, optimize = log_["texts"][i]
                 found.append({"id": i, "user": owner, "query": query, "pipe": pipe, "optimize_us": optimize, "started": iso(start),

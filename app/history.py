@@ -23,6 +23,7 @@ class QueryHistory:
         self.lock = threading.Lock()
         self.rules = {}
         self.state = {}                       # per database: when it was read last, and what went wrong
+        self.store_error = None
         self.waiting = collections.deque(maxlen=MAX_WAITING)
 
     def load(self):
@@ -79,10 +80,33 @@ class QueryHistory:
             try:
                 store.add_queries(rows)
             except Exception as e:
-                log.warning("cannot store query history, keeping %d queries: %s", len(rows), e)
-                return
+                if not self.reachable():
+                    log.warning("cannot store query history, keeping %d queries: %s", len(rows), e)
+                    self.store_error = str(e)
+                    return
+                self.save_one_by_one(rows)
+            else:
+                self.store_error = None
         for _ in batch:
             self.waiting.popleft()
+
+    @staticmethod
+    def reachable():
+        try:
+            store.settings()
+            return True
+        except Exception:
+            return False
+
+    def save_one_by_one(self, rows):
+        """So that one odd query cannot hold up the others. What cannot be stored is left out, and the screen says so."""
+        self.store_error = None
+        for row in rows:
+            try:
+                store.add_queries([row])
+            except Exception as e:
+                log.warning("query %s could not be stored: %s", row[1], e)
+                self.store_error = str(e)
 
     def clean_up(self):
         """Removes queries older than the chosen period. Runs once a day, and again after the period changes."""

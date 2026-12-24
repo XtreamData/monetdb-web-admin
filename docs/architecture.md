@@ -52,8 +52,16 @@ What it does not cover:
 - The helper empties MonetDB's log after 2,000 rows, because it grows without limit. If you use this log yourself, leave history off for that database.
 - MonetDB logs a query only when it ends normally. The portal adds the ones that are stopped in the portal itself. Queries that end with an error, a timeout or a lost connection are missing.
 - Queries that finish while the log is emptied, or just before a database stops, can be missing. At most 5,000 a minute are kept per database, the slowest first.
-- Older queries are removed once a day, after the period in Settings.
+- Older queries and alerts are removed once a day, after the period in Settings. The audit log keeps the text of queries that an Admin paused, resumed or stopped.
 - Query texts can hold business data. Everyone who can sign in can read them.
+
+## Alerts
+
+- Five rules are checked once a minute: a long query, little free disk space, a disk that fills up quickly, full memory and a crashed database.
+- An alert is raised once and ends by itself. It stays open if the portal cannot check it, and goes on after a restart.
+- Alerts are shown in the portal only. Sending them comes later.
+- They never act by themselves. An Admin decides whether to stop a query.
+- MonetDB's memory limit does not cover temporary files. One heavy query can write tens of GB to the data disk, which is why the rule for fast growth exists.
 
 ## Sign-in and roles
 

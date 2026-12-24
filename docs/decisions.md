@@ -16,6 +16,7 @@
 | 2026-12-24 | The portal sees all queries and sessions, but can never read or change business data | A separate helper holds the administrator login, see [the safety net](architecture.md#the-safety-net) |
 | 2026-12-24 | No changing of other sessions' limits, and no ending of sessions | MonetDB allows this only for the `monetdb` account, whose password the portal must not hold |
 | 2026-12-24 | The helper may use MonetDB's query log: turn it on and off, read it and empty it | Needed for query history. It holds query texts and times, no table data |
+| 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 
 ## Still open
 

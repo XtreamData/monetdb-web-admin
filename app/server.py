@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+import alerts as al
 import auth as a
 import collector as c
 import helper_client
@@ -37,7 +38,17 @@ USER_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,49}")
 collector = c.Collector()
 auth = a.Auth()
 queries = h.QueryHistory(collector)
-collector.after_flush = queries.every_minute
+alerts = al.Alerts(collector)
+
+
+def every_minute():
+    try:
+        alerts.every_minute()
+    finally:
+        queries.every_minute()
+
+
+collector.after_flush = every_minute
 changing_users = threading.Lock()
 quit_event = threading.Event()
 
@@ -84,6 +95,8 @@ async def lifespan(_):
     yield
     quit_event.set()
     collector.stop()
+    queries.save()
+    alerts.save()
 
 
 app = FastAPI(title="MonetDB Web Admin", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -369,7 +382,7 @@ def now(_=Depends(viewer)):
     with collector.lock:
         waiting = len(collector.waiting)
     return {"server": c.SERVER_NAME, "cores": c.CORES, "dbfarm": c.DBFARM, "at": iso(r["at"]),
-            "host": r["host"], "databases": r["databases"], "status_error": collector.status_error,
+            "host": r["host"], "alerts": [{**x, "raised_at": iso(x["raised_at"])} for x in alerts.now()], "databases": r["databases"], "status_error": collector.status_error,
             "certificate_days": (CERTIFICATE_ENDS - c.utcnow()).days if CERTIFICATE_ENDS else None,
             "store": {"error": collector.store_error, "last": iso(collector.last_stored), "waiting": waiting}}
 
@@ -458,7 +471,9 @@ def query_log(_=Depends(viewer)):
             rule, state = queries.rules.get(d["name"]), queries.state.get(d["name"], {})
             out.append({"database": d["name"], "enabled": bool(rule and rule["enabled"]),
                         "minimum_ms": rule["minimum_ms"] if rule else h.DEFAULT_MINIMUM_MS,
-                        "read_at": iso(state.get("read_at")), "error": state.get("error"), "reason": state.get("reason"),
+                        "read_at": iso(state.get("read_at")),
+                        "error": state.get("error") or (rule and rule["enabled"] and queries.store_error
+                                                        and "Queries are read but cannot be stored: " + queries.store_error) or None, "reason": state.get("reason"),
                         "skipped": state.get("skipped", 0)})
     return out
 
@@ -503,6 +518,46 @@ def query_history(database: str = "", user: str = "", search: str = "", hours: i
         log.exception("cannot read query history")
         raise HTTPException(503, "The query history is not reachable.") from None
     return {"more": len(rows) > 50, "queries": [{**r, "started": iso(r["started"])} for r in rows[:50]]}
+
+
+# --- alerts (Viewer looks, Admin changes the rules) -----------------------------------------
+
+@app.get("/api/alerts")
+def past_alerts(_=Depends(viewer)):
+    try:
+        return [{k: iso(x[k]) if k.endswith("_at") else x[k] for k in ("metric", "database", "severity", "message", "raised_at", "cleared_at")}
+                for x in store.past_alerts()]
+    except Exception:
+        log.exception("cannot read alerts")
+        raise HTTPException(503, "The earlier alerts are not reachable.") from None
+
+
+@app.get("/api/alert-rules")
+def alert_rules(_=Depends(viewer)):
+    return [{"metric": m, **{k: r[k] for k in ("name", "threshold", "severity", "enabled")}, "limits": al.LIMITS.get(m)}
+            for m, r in alerts.rules.items()]
+
+
+class AlertRule(Body):
+    threshold: int
+    enabled: bool
+
+
+@app.put("/api/alert-rules/{metric}")
+def change_alert_rule(metric: str, body: AlertRule, request: Request, me=Depends(admin)):
+    rule, limits = alerts.rules.get(metric), al.LIMITS.get(metric)
+    if rule is None:
+        raise HTTPException(404, "There is no such rule.")
+    if limits and not limits[0] <= body.threshold <= limits[1]:
+        raise HTTPException(400, f"Choose a limit between {limits[0]} and {limits[1]}.")
+    threshold = body.threshold if limits else 0
+    detail = f"{rule['name']}: {'on' if body.enabled else 'off'}" + (f", limit {threshold}" if limits else "")
+
+    def work():
+        store.save_alert_rule(metric, threshold, body.enabled, a.entry(me["user_name"], "change_alert_rule", detail=detail,
+                                                                       address=address(request)))
+        alerts.load()
+    saved(work)
 
 
 # --- the page itself (no data in it) --------------------------------------------------------

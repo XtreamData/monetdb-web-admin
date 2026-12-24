@@ -6,6 +6,7 @@ The mock-up shows where the portal is heading. All figures in it are sample data
 |---|---|---|---|
 | Overview | All sources below | None | 1, first version works |
 | Queries and sessions | `sys.queue('ALL')`, `sys.sessions` | `sys.pause`, `sys.resume`, `sys.stop` | 3, works |
+| Alerts | Readings, active queries | Change the rules | 6, works in the portal |
 | Query history | `sys.querylog_catalog`, `sys.querylog_calls`, stored in `webadmin` | `sys.querylog_enable`, `sys.querylog_disable` | 3, works |
 | System resources | Host readings | Alert thresholds | 1, first version works |
 | Databases | `monetdb status -l` | `monetdb create`, `start`, `stop`, `kill`, `lock`, `release`, `destroy` | 1 (reading works), 4 |
@@ -18,6 +19,7 @@ Added in milestone 2, not in the mock-up: sign-in, users, audit log and portal s
 
 ## Working now
 
+![Alerts](images/portal-alerts.png)
 ![Queries and sessions](images/portal-queries.png)
 ![Query history](images/portal-history.png)
 ![System resources](images/portal-resources.png)

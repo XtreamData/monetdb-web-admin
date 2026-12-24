@@ -54,6 +54,7 @@ td .btn{min-height:32px;padding:0 10px}td .acts{display:flex;flex-wrap:wrap;gap:
 details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere}pre{margin:8px 0 0;padding:10px;background:#F2F5F4;border-radius:6px;font:12px/1.5 "IBM Plex Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .btn.danger{color:#A3283F}dialog{border:0;border-radius:10px;padding:24px;max-width:560px;width:calc(100% - 40px)}dialog::backdrop{background:rgba(16,48,47,.6)}dialog h2{margin-bottom:8px}dialog .acts{display:flex;gap:8px;margin-top:16px}
 #h-form label{flex-basis:130px}
+.count{background:#F3C1CB;color:#5C0F20;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600;margin-left:6px}
 </style>
 </head>
 <body>
@@ -69,7 +70,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div class="shell" id="shell" hidden>
 <nav aria-label="Main">
 <div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="9" width="5" height="13" rx="1" fill="#6FC2B8"/><rect x="9.5" y="2" width="5" height="20" rx="1" fill="#C9B4F2"/><rect x="17" y="6" width="5" height="16" rx="1" fill="#6FC2B8"/></svg><div>MonetDB<br>Web Admin</div></div>
-<a href="#overview">Overview</a><a href="#queries">Queries and sessions</a><a href="#history">Query history</a><a href="#resources">System resources</a><a href="#databases">Databases</a>
+<a href="#overview">Overview</a><a href="#alerts">Alerts <span id="nav-alerts" class="count" hidden></span></a><a href="#queries">Queries and sessions</a><a href="#history">Query history</a><a href="#resources">System resources</a><a href="#databases">Databases</a>
 <div data-admin><a href="#users">Users</a><a href="#audit">Audit log</a><a href="#settings">Settings</a></div>
 <div class="meta"><div id="m-user"></div><div id="m-server"></div><div id="m-at"></div><div id="m-version"></div></div>
 <a href="#password">Change password</a><button class="btn" id="signout" type="button">Sign out</button>
@@ -81,6 +82,13 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div class="card"><h2>Needs attention</h2><div id="attention"></div></div>
 <div class="kpis" id="kpis"></div>
 <div class="card"><h2>Databases</h2><div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col">Uptime</th><th scope="col">CPU</th><th scope="col">Memory</th></tr></thead><tbody id="db-short"></tbody></table></div></div>
+</section>
+<section data-page="alerts" hidden>
+<header><div><h1>Alerts</h1><div class="sub">Checked once a minute</div></div></header>
+<p class="err" id="a-err" role="alert" hidden></p>
+<div class="card"><h2>Now</h2><div id="a-now"></div></div>
+<div class="card"><h2>Rules</h2><div class="scroll"><table><thead><tr><th scope="col" style="width:32%">Rule</th><th scope="col">Alert when</th><th scope="col">Level</th><th scope="col">State</th><th scope="col" data-admin>Actions</th></tr></thead><tbody id="a-rules"></tbody></table></div></div>
+<div class="card"><h2>Earlier</h2><div class="scroll"><table><thead><tr><th scope="col">Started</th><th scope="col">Lasted</th><th scope="col">Level</th><th scope="col" style="width:60%">What</th></tr></thead><tbody id="a-past"></tbody></table></div></div>
 </section>
 <section data-page="queries" hidden>
 <header><div><h1>Queries and sessions</h1><div class="sub" id="q-sub"></div></div><label>Database<select id="q-db"></select></label></header>
@@ -139,6 +147,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <h2>Query history</h2>
 <label style="max-width:240px">Keep for, days<input id="set-days" type="number" min="1" max="3650" required></label>
 <p class="hint" id="set-hint" aria-live="polite"></p>
+<p class="hint">This also applies to earlier alerts, which can hold query texts.</p>
 <p class="hint" id="set-last"></p>
 <p class="err" id="set-err" role="alert" hidden></p><p class="ok" id="set-ok" role="status" hidden></p>
 <div><button class="btn main">Save</button></div>

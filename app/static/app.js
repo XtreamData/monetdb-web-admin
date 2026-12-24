@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'queries', 'history', 'resources', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
+const PAGES = ['overview', 'alerts', 'queries', 'history', 'resources', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -34,16 +34,19 @@ function rows(body, list, cells) {
   }));
 }
 function attention(n) {
-  const out = [], h = n.host, mem = h.memory_used / h.memory_total, free = h.disk_free / h.disk_total;
+  const out = [];
   if (n.status_error) out.push(['Critical', 'Cannot read the database status: ' + n.status_error]);
-  (n.databases || []).filter((d) => d.state === 'crashed').forEach((d) => out.push(['Critical', d.name + ' has crashed.']));
+  n.alerts.forEach((a) => out.push([a.severity === 'critical' ? 'Critical' : 'Warning', a.message, a]));
   if (n.store.error) out.push(['Critical', 'Readings cannot be stored. ' + n.store.waiting + ' are waiting in memory. ' + n.store.error]);
   if (n.certificate_days != null && n.certificate_days < 30) out.push(['Warning', 'The HTTPS certificate ends in ' + n.certificate_days + ' days. Run scripts/deploy.sh on the server to renew it.']);
-  if (free < 0.1) out.push(['Warning', 'Only ' + size(h.disk_free) + ' free on the data disk.']);
-  if (mem > 0.85) out.push(['Warning', 'Memory is ' + Math.round(mem * 100) + '% in use.']);
-  $('attention').replaceChildren(...(out.length ? out.map(([lv, text]) => {
-    const r = el('div', undefined, 'row'); r.append(el('b', lv, lv.toLowerCase()), el('span', text)); return r;
-  }) : [el('p', 'Nothing right now.', 'quiet')]));
+  const line = ([lv, text, a]) => {
+    const r = el('div', undefined, 'row'); r.append(el('b', lv, lv.toLowerCase()), el('span', text + (a ? ' Since ' + when(a.raised_at) + '.' : '')));
+    if (a && a.metric === 'long_query_minutes') { const k = el('a', 'Show query'); k.href = '#queries'; k.addEventListener('click', () => { if ([...$('q-db').options].some((o) => o.value === a.database)) $('q-db').value = a.database; }); r.append(k); }
+    return r;
+  }, none = () => el('p', 'Nothing right now.', 'quiet'), list = n.alerts.map((a) => [a.severity === 'critical' ? 'Critical' : 'Warning', a.message, a]);
+  $('attention').replaceChildren(...(out.length ? out.map(line) : [none()]));
+  $('a-now').replaceChildren(...(list.length ? list.map(line) : [none()]));
+  $('nav-alerts').hidden = !list.length; $('nav-alerts').textContent = list.length; document.title = (list.length ? '(' + list.length + ') ' : '') + 'MonetDB Web Admin';
 }
 function kpi(name, value, extra) { const d = el('div'); d.append(el('span', name), el('b', value), ' ', el('i', extra)); return d; }
 function drawNow(n) {
@@ -176,6 +179,7 @@ async function refresh() {
   try {
     nowData = await api('/api/now'); drawNow(nowData);
     if (me && page() === 'queries') await drawQueries();
+    if (me && page() === 'alerts') await drawPastAlerts();
     if (me && page() === 'history' && !$('h-rules').contains(document.activeElement)) await drawRules();
     if (me && page() === 'resources' && !document.querySelector('.area:hover')) await drawHistory();
     $('offline').hidden = true;
@@ -187,14 +191,15 @@ async function refresh() {
 function openPage() {
   const p = page(); $('secret').hidden = true; $('secret').replaceChildren();
   if ($('q-ask').open) $('q-ask').close();
-  ['q-err', 'h-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
-  if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') drawSettings();
+  ['a-err', 'q-err', 'h-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
+  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') drawSettings();
   else if (p !== 'password') refresh();
 }
 
 function showSignIn(why) {
   me = null; nowData = null; if ($('q-ask').open) $('q-ask').close(); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
-  ['h-rules', 'h-rows', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'kpis', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
+  document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
+  ['a-now', 'a-rules', 'a-past', 'h-rules', 'h-rows', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'kpis', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
 }
 function start(user) {
   me = user; $('signin').hidden = true; $('shell').hidden = false; $('si-pass').value = '';
@@ -204,6 +209,28 @@ function start(user) {
   document.querySelectorAll('[data-admin]').forEach((e) => { e.hidden = me.role !== 'admin' || me.must_change_password; });
   openPage();
 }
+const RULES = { long_query_minutes: ['It runs longer than', 'minutes'], disk_free_pct: ['Less is free than', '%'], disk_growth_gb: ['In 10 minutes it grows more than', 'GB'], memory_used_pct: ['More is in use than', '%'], database_crashed: ['It happens', ''] };
+async function drawPastAlerts() {
+  fill('a-past', await api('/api/alerts'), 4, 'No earlier alerts.', (x) => [when(x.raised_at), span(new Date(x.cleared_at) - new Date(x.raised_at)), el('span', x.severity === 'critical' ? 'Critical' : 'Warning', x.severity), x.message]);
+}
+async function drawAlertRules() {
+  const admin = me.role === 'admin';
+  fill('a-rules', await api('/api/alert-rules'), admin ? 5 : 4, 'The rules are not loaded yet. Try again in a minute.', (r) => {
+    const [words, unit] = RULES[r.metric] || [r.metric, ''], cell = el('div', undefined, 'acts'); cell.style.alignItems = 'center'; cell.append(el('span', words)); let box = null;
+    if (r.limits && admin) { box = el('input'); box.type = 'number'; box.min = r.limits[0]; box.max = r.limits[1]; box.value = r.threshold; box.style.width = '90px'; box.setAttribute('aria-label', r.name + ', limit'); cell.append(box, el('span', unit)); }
+    else if (r.limits) cell.append(el('span', r.threshold + ' ' + unit));
+    const row = [r.name, cell, el('span', r.severity === 'critical' ? 'Critical' : 'Warning', r.severity), el('span', r.enabled ? 'On' : 'Off', r.enabled ? 'good' : 'quiet')];
+    if (admin) {
+      const acts = el('div', undefined, 'acts'), send = (enabled) => async () => {
+        message('a-err', ''); try { await api('/api/alert-rules/' + r.metric, 'PUT', { threshold: box ? Number(box.value) : 0, enabled }); await drawAlertRules(); } catch (e) { message('a-err', e.message); }
+      };
+      if (box) { const b = el('button', 'Save', 'btn'); b.type = 'button'; b.setAttribute('aria-label', 'Save limit of: ' + r.name); b.addEventListener('click', send(r.enabled)); acts.append(b); }
+      const t = el('button', r.enabled ? 'Turn off' : 'Turn on', 'btn'); t.type = 'button'; t.setAttribute('aria-label', t.textContent + ': ' + r.name); t.addEventListener('click', send(!r.enabled)); acts.append(t); row.push(acts);
+    }
+    return row;
+  });
+}
+async function openAlerts() { try { await drawAlertRules(); await drawPastAlerts(); } catch (e) { if (me) message('a-err', e.status ? e.message : 'The portal service is not answering.'); } }
 const took = (us) => us < 1000 ? us + ' µs' : us < 1e6 ? (us / 1000).toFixed(us < 1e4 ? 1 : 0) + ' ms' : us < 6e7 ? (us / 1e6).toFixed(2) + ' s' : span(us / 1000);
 async function drawRules() {
   const list = await api('/api/query-log'), admin = me.role === 'admin', pick = $('h-db'), was = pick.value;
@@ -285,7 +312,7 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Query history', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Query history', change_alert_rule: 'Alert rule', refused: 'Refused' };
 let auditLast = null;
 async function drawAudit(fresh) {
   let list; try { list = await api('/api/audit?search=' + encodeURIComponent($('audit-q').value) + (fresh || !auditLast ? '' : '&before=' + auditLast)); } catch (e) { return message('audit-err', e.message); }

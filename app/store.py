@@ -123,6 +123,51 @@ def save_setting(name, value, user, audit=None):
         write_audit(cur, audit)
 
 
+# --- alerts ---------------------------------------------------------------------------
+
+def alert_rules():
+    with transaction() as cur:
+        cur.execute("SELECT rule_id, rule_name, metric_name, comparison, threshold, severity, is_enabled"
+                    " FROM webadmin.alert_rules ORDER BY rule_id")
+        return {r[2]: {"rule_id": r[0], "name": r[1], "comparison": r[3], "threshold": r[4], "severity": r[5], "enabled": r[6]}
+                for r in cur.fetchall()}
+
+
+def save_alert_rule(metric, threshold, enabled, audit=None):
+    with transaction() as cur:
+        cur.execute("UPDATE webadmin.alert_rules SET threshold = %s, is_enabled = %s WHERE metric_name = %s",
+                    (threshold, enabled, metric))
+        write_audit(cur, audit)
+
+
+ALERT_COLUMNS = ("SELECT a.alert_key, a.rule_id, r.metric_name, d.database_name, a.severity, a.alert_message, a.raised_at, a.cleared_at"
+                 " FROM webadmin.alerts a JOIN webadmin.alert_rules r ON r.rule_id = a.rule_id"
+                 " LEFT JOIN webadmin.monitored_databases d ON d.database_id = a.database_id")
+ALERT_KEYS = ("key", "rule_id", "metric", "database", "severity", "message", "raised_at", "cleared_at")
+
+
+def open_alerts():
+    with transaction() as cur:
+        cur.execute(ALERT_COLUMNS + " WHERE a.cleared_at IS NULL")
+        return [dict(zip(ALERT_KEYS, r)) for r in cur.fetchall()]
+
+
+def past_alerts(limit=50):
+    with transaction() as cur:
+        cur.execute(ALERT_COLUMNS + f" WHERE a.cleared_at IS NOT NULL ORDER BY a.raised_at DESC LIMIT {int(limit)}")
+        return [dict(zip(ALERT_KEYS, r)) for r in cur.fetchall()]
+
+
+def save_alert(alert, server_id, database_id):
+    with transaction() as cur:
+        if not cur.execute("UPDATE webadmin.alerts SET cleared_at = %s WHERE alert_key = %s AND raised_at = %s",
+                           (alert["cleared_at"], alert["key"][:600], alert["raised_at"])):
+            cur.execute("INSERT INTO webadmin.alerts (rule_id, server_id, database_id, raised_at, cleared_at, alert_message,"
+                        " alert_key, severity) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                        (alert["rule_id"], server_id, database_id, alert["raised_at"], alert["cleared_at"], alert["message"],
+                         alert["key"][:600], alert["severity"]))
+
+
 # --- query history -------------------------------------------------------------------
 
 def query_log_rules():
@@ -141,7 +186,14 @@ def save_query_log_rule(database, enabled, minimum_ms, user, audit=None):
 
 
 def add_queries(rows):
+    """Adds queries that are not stored yet. After a restart the helper hands over some of them again."""
     with transaction() as cur:
+        cur.execute("SELECT database_id, query_id, started_at FROM webadmin.query_history WHERE started_at >= %s",
+                    (min(r[3] for r in rows),))
+        have = set(cur.fetchall())
+        rows = [r for r in rows if (r[0], r[1], r[3]) not in have]
+        if not rows:
+            return
         cur.executemany("INSERT INTO webadmin.query_history (database_id, query_id, query_owner, started_at, stopped_at,"
                         " query_text, optimizer_pipe, optimize_usec, run_usec, ship_usec, result_tuples, cpu_pct, io_wait_pct,"
                         " outcome) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
@@ -167,7 +219,9 @@ def find_queries(database=None, user=None, search=None, since=None, minimum_ms=0
 
 
 def remove_queries_older_than(moment):
+    """Also removes alerts that ended before then, because they can hold query texts."""
     with transaction() as cur:
+        cur.execute("DELETE FROM webadmin.alerts WHERE cleared_at < %s", (moment,))
         return cur.execute("DELETE FROM webadmin.query_history WHERE started_at < %s", (moment,))
 
 

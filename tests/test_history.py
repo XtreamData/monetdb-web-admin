@@ -32,9 +32,16 @@ class History(unittest.TestCase):
         def add(rows):
             if self.down:
                 raise OSError("down")
+            if any(r[1] == -13 for r in rows):
+                raise ValueError("odd query")
             self.stored += rows
+
+        def settings():
+            if self.down:
+                raise OSError("down")
+            return dict(self.settings)
         for target, name, new in (
-                (h.helper_client, "ask", ask), (h.store, "add_queries", add), (h.store, "settings", lambda: dict(self.settings)),
+                (h.helper_client, "ask", ask), (h.store, "add_queries", add), (h.store, "settings", settings),
                 (h.store, "query_log_rules", lambda: self.rules), (h.store, "save_setting", lambda k, v, u: self.settings.update({k: v})),
                 (h.store, "remove_queries_older_than", lambda m: self.removed_before.append(m) or 3), (h.c, "utcnow", lambda: self.now)):
             p = mock.patch.object(target, name, new)
@@ -61,6 +68,13 @@ class History(unittest.TestCase):
         self.q.every_minute()
         self.assertEqual([r[1] for r in self.stored], [1, 2])
         self.assertFalse(self.q.waiting)
+
+    def test_one_odd_query_does_not_hold_up_the_others(self):
+        self.found = [query(1), query(-13), query(2)]
+        self.q.every_minute()
+        self.assertEqual([r[1] for r in self.stored], [1, 2])
+        self.assertFalse(self.q.waiting)
+        self.assertEqual(self.q.store_error, "odd query")
 
     def test_too_many_keeps_the_slowest(self):
         self.found = [query(i, run=i) for i in range(h.MOST_PER_MINUTE + 10)]

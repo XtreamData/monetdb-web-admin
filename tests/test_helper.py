@@ -29,7 +29,7 @@ TEXTS, CALLS = [], []
 
 
 def call(i):
-    return (i, T, T, 5, 1000, 10, 50, 0)
+    return (f"{i}@0", T, T, 5, 1000, 10, 50, 0)
 
 
 class FakeCursor:
@@ -118,7 +118,7 @@ class Helper(unittest.TestCase):
         return [q["id"] for q in r["queries"]]
 
     def test_history_gives_each_query_once(self):
-        TEXTS.extend([(1, "etl", "select 1", "p", 5), (2, h.LOGIN, "select 2", "p", 5), (3, "ann", "alter user x with password 'hunter2'", "p", 5)])
+        TEXTS.extend([("1@0", "etl", "select 1", "p", 5), ("2@0", h.LOGIN, "select 2", "p", 5), ("3@0", "ann", "alter user x with password 'hunter2'", "p", 5)])
         CALLS.extend([call(1), call(2), call(3)])
         r = self.ask(do="history", database="sales", minimum_ms=100)
         self.assertEqual([q["id"] for q in r["queries"]], [1, 3])
@@ -131,7 +131,7 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.new(), [3])
 
     def test_history_empties_a_long_log_and_keeps_texts_of_running_queries(self):
-        TEXTS.append((9, "etl", "select slow", "p", 5))
+        TEXTS.append(("9@0", "etl", "select slow", "p", 5))
         CALLS.extend(call(9) for _ in range(h.EMPTY_AT))
         self.assertEqual(len(self.new()), h.EMPTY_AT)
         self.assertFalse(CALLS)
