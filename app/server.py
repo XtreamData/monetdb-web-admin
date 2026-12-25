@@ -1,6 +1,7 @@
 """MonetDB Web Admin. Run with: python server.py"""
 import contextlib
 import datetime as dt
+import html
 import ipaddress
 import json
 import logging
@@ -13,7 +14,7 @@ from typing import Annotated, Literal
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -754,7 +755,8 @@ def change_alert_rule(metric: str, body: AlertRule, request: Request, me=Depends
 
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(HERE, "static", "index.html"))
+    with open(os.path.join(HERE, "static", "index.html"), encoding="utf-8") as f:
+        return HTMLResponse(f.read().replace("{{version}}", html.escape(VERSION)))
 
 
 @app.get("/app.js")

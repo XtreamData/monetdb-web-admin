@@ -5,7 +5,7 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | Milestone | Done | |
 |---|---|---|
 | 1. Foundation | 5 of 5 | `██████████` |
-| 2. Sign-in and roles | 7 of 8 | `█████████░` |
+| 2. Sign-in and roles | 8 of 8 | `██████████` |
 | 3. Queries and sessions | 6 of 6 | `██████████` |
 | 4. Databases and configuration | 3 of 4 | `████████░░` |
 | 5. Storage and table maintenance | 0 of 2 | `░░░░░░░░░░` |
@@ -34,7 +34,7 @@ People sign in with their own account. Two roles: Admin (DBA) and Viewer (DevOps
 - [x] Portal settings, with the query history period ([#10](https://github.com/XtreamData/monetdb-web-admin/issues/10))
 - [x] HTTPS and access from the network ([#11](https://github.com/XtreamData/monetdb-web-admin/issues/11))
 - [x] Run the tests on every change ([#12](https://github.com/XtreamData/monetdb-web-admin/issues/12))
-- [ ] Deploy from this repository ([#13](https://github.com/XtreamData/monetdb-web-admin/issues/13))
+- [x] Deploy from this repository ([#13](https://github.com/XtreamData/monetdb-web-admin/issues/13))
 
 ## 3. Queries and sessions
 

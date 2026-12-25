@@ -44,7 +44,7 @@ input,select{font:inherit;height:36px;padding:0 10px;border:1px solid #7D8D88;bo
 input:focus-visible,select:focus-visible{outline:3px solid #C9B4F2;outline-offset:1px}
 .form{display:flex;flex-direction:column;gap:14px;max-width:380px}.inline{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}.inline label{flex:1 1 180px}
 .err{color:#A3283F;margin:0}.ok{color:#006455;margin:0}.hint{color:#55635F;font-size:13px;margin:0}
-.signin{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#10302F}
+.signin .version{margin-top:18px;font-size:12px;color:#A9C4C0}.signin{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;background:#10302F}
 .signin form{background:#fff;border-radius:10px;padding:28px;width:100%;max-width:360px}
 .secret{background:#EFEAF8;border-radius:8px;padding:14px 16px;margin-bottom:18px}.secret code{font-size:16px;user-select:all}
 td .btn{min-height:32px;padding:0 10px}td .acts{display:flex;flex-wrap:wrap;gap:6px}td select{width:110px;height:32px}
@@ -64,6 +64,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <p class="err" id="si-err" role="alert" hidden></p>
 <button class="btn main">Sign in</button>
 </form>
+<div class="version">{{version}}</div>
 </div>
 <div class="shell" id="shell" hidden>
 <nav aria-label="Main">

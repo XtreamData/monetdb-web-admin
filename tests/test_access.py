@@ -106,6 +106,12 @@ class Access(unittest.TestCase):
             if path != "/api/signin":
                 self.assertEqual(self.client().request(method, path).status_code, 401, f"{method} {path}")
 
+    def test_the_sign_in_page_shows_the_version(self):
+        with mock.patch.object(server, "VERSION", "1.2.3 (<abc>)"):
+            page = self.client().get("/").text
+        self.assertIn('<div class="version">1.2.3 (&lt;abc&gt;)</div>', page)
+        self.assertNotIn("{{", page)
+
     def test_viewer_can_only_look(self):
         t, own = self.client("vic"), {"/api/signin", "/api/signout", "/api/me/password"}
         for method, path in self.routes():

@@ -31,6 +31,7 @@
 | 2026-12-25 | Maintenance mode ends only if MonetDB's well-known first password no longer works | Otherwise anyone could become administrator of a new database |
 | 2026-12-25 | The helper may kill a database, and delete one that is stopped. Admins only, never `webadmin`. Deleting needs the name typed, and a new snapshot, which the helper makes itself | Decided by the owner |
 | 2026-12-25 | The database is read-only while the last snapshot is made | MonetDB cannot make one in maintenance mode, and a change after it would be lost |
+| 2026-12-25 | The sign-in page shows the version, also to people who are not signed in | Decided by the owner |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 
