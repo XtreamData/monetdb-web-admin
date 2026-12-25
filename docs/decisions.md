@@ -17,6 +17,7 @@
 | 2026-12-24 | No changing of other sessions' limits, and no ending of sessions | MonetDB allows this only for the `monetdb` account, whose password the portal must not hold |
 | 2026-12-24 | The helper may use MonetDB's query log: turn it on and off, read it and empty it | Needed for query history. It holds query texts and times, no table data |
 | 2026-12-25 | Query history shows the session, the result, and numbers over time that follow the filters. Collecting is a setting | Decided by the owner |
+| 2026-12-25 | The numbers in Query history are bars, not lines | Decided by the owner |
 | 2026-12-25 | System resources is part of Overview | Decided by the owner |
 | 2026-12-25 | The helper reads the query log every 5 seconds, with the statements it already had | MonetDB soon forgets which session ran a query, and never says that one failed |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
