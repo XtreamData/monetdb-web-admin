@@ -7,7 +7,7 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | 1. Foundation | 5 of 5 | `██████████` |
 | 2. Sign-in and roles | 8 of 8 | `██████████` |
 | 3. Queries and sessions | 6 of 6 | `██████████` |
-| 4. Databases and configuration | 3 of 4 | `████████░░` |
+| 4. Databases and configuration | 4 of 4 | `██████████` |
 | 5. Storage and table maintenance | 0 of 2 | `░░░░░░░░░░` |
 | 6. Alerts and logs | 0 of 4 | `░░░░░░░░░░` |
 | 7. Version 1.0 | 1 of 4 | `██░░░░░░░░` |
@@ -54,7 +54,7 @@ Manage databases and settings without the command line.
 - [x] Start, stop, maintenance mode and kill ([#20](https://github.com/XtreamData/monetdb-web-admin/issues/20))
 - [x] Create and delete databases ([#21](https://github.com/XtreamData/monetdb-web-admin/issues/21))
 - [x] Settings per database ([#22](https://github.com/XtreamData/monetdb-web-admin/issues/22))
-- [ ] Settings for the whole server ([#23](https://github.com/XtreamData/monetdb-web-admin/issues/23))
+- [x] Settings for the whole server ([#23](https://github.com/XtreamData/monetdb-web-admin/issues/23))
 
 ## 5. Storage and table maintenance
 
