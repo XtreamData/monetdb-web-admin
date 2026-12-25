@@ -92,12 +92,21 @@ chmod 600 "$CONF/tls/ca.key"
 chown webadmin "$CONF/tls/portal.key"
 chmod 400 "$CONF/tls/portal.key"
 
+# The helper reads error messages from MonetDB's server log, so let the monetdb group read that file
+logfile=$(runuser -u monetdb -- monetdbd get logfile "$WEBADMIN_DBFARM" 2> /dev/null | sed -n 's/^logfile *//p')
+if [ -f "$logfile" ]; then
+  chgrp monetdb "$logfile"
+  chmod g+r "$logfile"
+else
+  echo "MonetDB's server log was not found, so error messages will be missing in Query history."
+fi
+
 # 5. Database changes and the first Admin, before the portal opens
 as_portal() { ( cd app && PYTHONDONTWRITEBYTECODE=1 runuser -u webadmin -- ../venv/bin/python manage.py "$@" ); }
 if monetdb status testdb 2> /dev/null | grep -qw testdb; then
   echo "Trying the database code in testdb first"
   runuser -u webadmin -- env WEBADMIN_DATABASE=testdb PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/live_testdb.py
-  runuser -u webadmin-helper -- env PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/live_helper.py
+  runuser -u webadmin-helper -G monetdb -- env PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/live_helper.py
 fi
 as_portal migrate
 as_portal first-admin

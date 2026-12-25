@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -70,9 +71,11 @@ class Helper(unittest.TestCase):
         fresh = h.Databases()
         fresh._connect = mock.Mock(return_value=conn)
         fresh.status = lambda: STATUS
-        patch = mock.patch.object(h, "databases", fresh)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.errors = None                    # what the server log says; None: it cannot be read
+        for patch in (mock.patch.object(h, "databases", fresh), mock.patch.object(h, "WAIT_SECONDS", 0),
+                      mock.patch.object(h, "error_log", mock.Mock(read=lambda name: self.errors))):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def ask(self, **request):
         return h.answer(json.dumps(request))
@@ -96,7 +99,8 @@ class Helper(unittest.TestCase):
         with open(os.path.join(ROOT, "helper", "helper.py")) as f:
             code = f.read()
         self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ['SQL["role"]', "SQL[key]"])
-        self.assertEqual(re.findall(r"subprocess\.\w+\((\w+)", code), ["STATUS_COMMAND"])
+        self.assertEqual(re.findall(r"subprocess\.\w+\((\w+)", code), ["LOG_COMMAND", "STATUS_COMMAND"])
+        self.assertEqual(h.LOG_COMMAND[:3], ["monetdbd", "get", "logfile"])
 
     def test_sql_from_the_portal_is_never_run(self):
         for r in ({"do": "sql", "sql": "drop table x"}, {"do": "activity", "database": "sales; drop table x"},
@@ -229,6 +233,46 @@ class Helper(unittest.TestCase):
         CALLS.append(call(1))
         self.assertEqual(self.ends(), [(1, None)])
 
+    def failing(self, *failures, errors):
+        """failures: (number, session, second it ended). Returns the messages, in the order of the numbers."""
+        at = lambda second: T + dt.timedelta(seconds=second)  # noqa: E731
+        self.errors = [(at(second), name, message) for second, name, message in errors]
+        SESSIONS[:] = [(s, "etl", T) for s in range(1, 9)]
+        for i, session, second in failures:
+            NOW.append(queued(i, "finished", session, finished=at(second)))
+            TEXTS.append(text(i))
+        found = self.history()                # nothing yet: MonetDB may still be writing the message
+        self.assertEqual([q["id"] for q in found if q["outcome"]], [])
+        return [q["error"] for q in sorted(self.history(), key=lambda q: q["id"])]
+
+    def test_error_messages(self):
+        NOW.clear()
+        self.new()
+        self.assertEqual(self.failing((1, 1, 10), errors=[(3, "client0001", "too early"), (10, "client0007", "division by zero.")]),
+                         ["division by zero."])
+        # Two sessions fail in one second. Session 1 is known as client0007 by now, so there is no doubt about either
+        self.assertEqual(self.failing((2, 1, 20), (3, 2, 20), errors=[(20, "client0008", "for 2"), (20, "client0007", "for 1")]),
+                         ["for 1", "for 2"])
+        # Two unknown sessions: say so, unless the message is the same
+        self.assertEqual(self.failing((4, 3, 30), (5, 4, 30), errors=[(30, "client0009", "a"), (30, "client0010", "b")]),
+                         ["One of these: a | b"] * 2)
+        self.assertEqual(self.failing((6, 5, 40), (7, 6, 40), errors=[(40, "client0011", "a"), (41, "client0012", "a")]), ["a", "a"])
+        # MonetDB does not write a line again that repeats the one before
+        self.assertEqual(self.failing((8, 1, 55), errors=[(50, "client0007", "again")]), ["again"])
+        self.assertEqual(self.failing((9, 7, 65), errors=[(50, "client0007", "not mine")]), [None])
+        # Secrets stay hidden, and being stopped is no reason to fail
+        self.assertEqual(self.failing((10, 1, 70), errors=[(70, "client0001", "Query with tag 5 received stop signal"),
+                                                        (70, "client0007", "wrong password 'hunter2'")]),
+                         ["wrong password '*** (hidden, may contain a password)"])
+
+    def test_without_the_server_log_failures_still_arrive(self):
+        NOW[:] = [queued(1)]
+        TEXTS.append(text(1))
+        self.new()
+        NOW[:] = [queued(1, "finished", finished=T)]
+        r = self.ask(do="history", database="sales", minimum_ms=0)
+        self.assertEqual((r["messages"], [(q["outcome"], q["error"]) for q in r["queries"]]), (False, [("failed", None)]))
+
     def test_history_off(self):
         self.new()
         self.ran.clear()
@@ -250,6 +294,69 @@ class Helper(unittest.TestCase):
             self.assertNotIn("'a", h.hide_secrets(q), q)
         self.assertEqual(h.hide_secrets("select 'a' from t"), "select 'a' from t")
         self.assertIsNone(h.hide_secrets(None))
+
+
+LOG = """\
+2026-12-25 15:59:58 MSG testdb[519171]: # MonetDB/SQL module loaded
+2026-12-25 16:00:01 ERR testdb[519171]: #client0488: div_typeswitchloop: ERROR: 22012!division by zero.
+2026-12-25 16:00:01 ERR testdb[519171]: #client0488: createExceptionInternal: ERROR: MALException:batcalc./:22012!division by zero.
+2026-12-25 16:00:02 ERR sales[519172]: #client0500: createExceptionInternal: ERROR: MALException:batcalc./:22012!of another database
+2026-12-25 17:07:20 ERR testdb[519171]: #client0510: createExceptionInternal: ERROR: SQLException:assert:40002!INSERT INTO: UNIQUE constraint 'users.name_unique' violated
+2026-12-25 17:07:21 ERR testdb[519171]: message repeated 3 times: #client0556: createExceptionInternal: ERROR: MALException:mal.interpreter:Query with tag 18591 received stop signal
+2026-12-25 17:07:22 ERR testdb[519171]: #client0557: createExceptionInternal: ERROR: SQLException:sql:42000!first line
+2026-12-25 17:07:22 ERR testdb[519171]: #client0557: createExceptionInternal: ERROR: second line
+"""
+
+
+class ServerLog(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "merovingian.log")
+        self.write(LOG)
+        self.log = h.ErrorLog()
+        self.log.where = lambda: self.path
+        self.addCleanup(self.log.close)
+
+    def write(self, text):
+        with open(self.path, "a") as f:
+            f.write(text)
+
+    def messages(self):
+        return [e[2] for e in self.log.read("testdb")]
+
+    def test_reads_only_errors_of_this_database(self):
+        when = dt.datetime.fromtimestamp(dt.datetime(2026, 12, 25, 16, 0, 1).timestamp(), dt.timezone.utc).replace(tzinfo=None)
+        self.assertEqual(self.log.read("testdb"), [(when + dt.timedelta(seconds=s), name, message) for s, name, message in (
+            (0, "client0488", "division by zero."),
+            (4039, "client0510", "INSERT INTO: UNIQUE constraint 'users.name_unique' violated"),
+            (4040, "client0556", "Query with tag 18591 received stop signal"),
+            (4041, "client0557", "first line second line"))])
+        self.assertEqual(list(self.log.errors), ["testdb"])
+
+    def test_follows_the_log_through_half_lines_and_a_new_file(self):
+        self.assertEqual(len(self.messages()), 4)
+        line = "2026-12-25 18:00:00 ERR testdb[1]: #client0001: createExceptionInternal: ERROR: SQLException:sql:42000!"
+        self.write(line + "ha")
+        self.assertEqual(len(self.messages()), 4)
+        self.write("lf\n")
+        self.assertEqual(self.messages()[4:], ["half"])
+        self.write(line + "last of the old file\n")
+        os.rename(self.path, self.path + ".1")
+        self.write(line + "first of the new file\n")
+        self.assertEqual(self.messages()[5:], ["last of the old file", "first of the new file"])
+
+    def test_starts_near_the_end_of_a_long_log(self):
+        self.write(("x" * 99 + "\n") * 5000 + LOG)
+        self.assertEqual(len(self.messages()), 4)
+
+    def test_a_log_that_cannot_be_read(self):
+        os.remove(self.path)
+        self.assertIsNone(self.log.read("testdb"))
+        self.write(LOG)
+        self.assertIsNone(self.log.read("testdb"))              # it does not try again at once
+        self.log.failed_at -= self.log.AGAIN
+        self.assertEqual(len(self.messages()), 4)
 
 
 if __name__ == "__main__":

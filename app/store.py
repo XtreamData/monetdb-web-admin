@@ -196,8 +196,8 @@ def add_queries(rows):
             return
         cur.executemany("INSERT INTO webadmin.query_history (database_id, query_id, query_owner, started_at, stopped_at,"
                         " query_text, optimizer_pipe, optimize_usec, run_usec, ship_usec, result_tuples, cpu_pct, io_wait_pct,"
-                        " outcome, session_id, session_login)"
-                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+                        " outcome, session_id, session_login, error_message)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
 
 
 TOOK = "coalesce(q.run_usec, 0) + coalesce(q.ship_usec, 0)"
@@ -212,8 +212,8 @@ def query_filter(database=None, user=None, session=None, search=None, outcome=No
             where.append(test)
             args.append(value)
     if search:
-        where.append("lower(q.query_text) LIKE %s ESCAPE '|'")
-        args.append("%" + search.lower().replace("|", "||").replace("%", "|%").replace("_", "|_") + "%")
+        where.append("(lower(q.query_text) LIKE %s ESCAPE '|' OR lower(q.error_message) LIKE %s ESCAPE '|')")
+        args += ["%" + search.lower().replace("|", "||").replace("%", "|%").replace("_", "|_") + "%"] * 2
     if outcome == "finished":
         where.append("q.outcome IS NULL")
     elif outcome:
@@ -227,9 +227,9 @@ def find_queries(slowest=False, offset=0, limit=50, **chosen):
     order = TOOK + " DESC, q.started_at DESC" if slowest else "q.started_at DESC, q.query_id DESC"
     with transaction() as cur:
         cur.execute("SELECT d.database_name, q.session_id, q.query_owner, q.started_at, q.query_text, q.optimize_usec, q.run_usec,"
-                    " q.ship_usec, q.result_tuples, q.cpu_pct, q.io_wait_pct, q.outcome" + FROM_HISTORY + where
+                    " q.ship_usec, q.result_tuples, q.cpu_pct, q.io_wait_pct, q.outcome, q.error_message" + FROM_HISTORY + where
                     + f" ORDER BY {order} LIMIT {int(limit)} OFFSET {int(offset)}", tuple(args))
-        keys = ("database", "session", "user", "started", "query", "optimize_us", "run_us", "ship_us", "tuples", "cpu", "io", "outcome")
+        keys = ("database", "session", "user", "started", "query", "optimize_us", "run_us", "ship_us", "tuples", "cpu", "io", "outcome", "error")
         return [dict(zip(keys, r)) for r in cur.fetchall()]
 
 

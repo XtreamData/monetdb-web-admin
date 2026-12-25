@@ -60,8 +60,11 @@ def fast_query():
 
 
 def failing_query():
-    """Divides by zero, but only while it runs."""
-    return f'SELECT sum(100 / ("value" - {random.randint(1, 900)})) AS total FROM {numbers(1000)}'
+    """Goes wrong only while it runs: divides by zero, or takes a text for a number."""
+    return random.choice([
+        f'SELECT sum(100 / ("value" - {random.randint(1, 900)})) AS total FROM {numbers(1000)}',
+        f"SELECT sum(cast('item ' || cast(\"value\" + {random.randint(1, 900)} AS varchar(20)) AS int)) AS total FROM {numbers(10)}",
+    ])
 
 
 def data_disk():
@@ -162,7 +165,7 @@ class Test:
             outcome = "stopped" if "stop signal" in str(e) or self.stop.is_set() else "failed on purpose" if kind == "failing" else "failed"
             with self.lock:
                 self.examples.setdefault(outcome, str(e).strip())
-            expected = "stop signal" in str(e) or "division by zero" in str(e)
+            expected = "stop signal" in str(e) or kind == "failing" and any(m in str(e) for m in ("division by zero", "conversion of string"))
             if not isinstance(e, pymonetdb.Error) or isinstance(e, pymonetdb.OperationalError) and not expected:
                 conn.close()                  # the connection may be gone, so the next query makes a new one
                 conn = None

@@ -229,7 +229,7 @@ async function openAlerts() { try { await drawAlertRules(); await drawPastAlerts
 const took = (us) => us < 1000 ? us + ' µs' : us < 1e6 ? (us / 1000).toFixed(us < 1e4 ? 1 : 0) + ' ms' : us < 6e7 ? (us / 1e6).toFixed(2) + ' s' : span(us / 1000);
 async function drawRules() {
   fill('h-rules', await api('/api/query-log'), 5, 'There are no databases to show.', (r) => {
-    const status = !r.enabled ? 'Not collecting' : r.error ? r.error : r.read_at ? 'Working, last read ' + new Date(r.read_at).toLocaleTimeString() + (r.skipped ? '. ' + r.skipped + ' faster queries were left out, because there were too many' : '') : 'Starts within a minute';
+    const status = !r.enabled ? 'Not collecting' : r.error ? r.error : r.read_at ? 'Working, last read ' + new Date(r.read_at).toLocaleTimeString() + (r.skipped ? '. ' + r.skipped + ' faster queries were left out, because there were too many' : '') + (r.messages ? '' : '. Error messages are missing, because the server log cannot be read. Running deploy.sh again on the server solves this') : 'Starts within a minute';
     const ms = el('input'), acts = el('div', undefined, 'acts'); ms.type = 'number'; ms.min = 0; ms.max = 3600000; ms.value = r.minimum_ms; ms.setAttribute('aria-label', 'At least, ms, for ' + r.database); ms.style.width = '110px';
     const add = (label, enabled) => {
       const b = el('button', label, 'btn'); b.type = 'button'; b.setAttribute('aria-label', label + ' for ' + r.database); acts.append(b);
@@ -291,13 +291,18 @@ function choose() {
   return f;
 }
 const resultOf = (r) => r.outcome === 'stopped' ? el('span', 'Stopped', 'warning') : r.outcome === 'failed' ? el('span', 'Failed', 'critical') : 'Finished';
+function withError(r) {
+  const cell = el('div');
+  if (r.outcome === 'failed') { const e = el('div', r.error || 'The error message is not known.', r.error ? 'why' : 'why quiet'); cell.append(e); }
+  cell.append(queryText(r.query)); return cell;
+}
 async function searchHistory(fresh) {
   if (fresh) { chosen = choose(); found = 0; }
   const turn = ++searches, list = api('/api/query-history?' + new URLSearchParams({ ...chosen, slowest: !!$('h-order').value, offset: found }));
   const [d, m] = await Promise.all([list, fresh ? api('/api/query-history/numbers?' + new URLSearchParams(chosen)) : null]);
   if (turn !== searches || !me) return;                    // a newer search is on its way
   const old = [...$('h-rows').children];
-  fill('h-rows', d.queries, 10, 'No queries found. A query appears here within a minute or two after it has ended.', (r) => [r.session ?? 'Unknown', new Date(r.started).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' }), r.database, r.user, resultOf(r), r.run_us == null ? 'Unknown' : r.outcome && r.run_us < 1e6 ? 'About a second or less' : took(r.run_us + r.ship_us), pct(r.cpu), pct(r.io), r.tuples == null ? 'None' : r.tuples.toLocaleString(), queryText(r.query)]);
+  fill('h-rows', d.queries, 10, 'No queries found. A query appears here within a minute or two after it has ended.', (r) => [r.session ?? 'Unknown', new Date(r.started).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' }), r.database, r.user, resultOf(r), r.run_us == null ? 'Unknown' : r.outcome && r.run_us < 1e6 ? 'About a second or less' : took(r.run_us + r.ship_us), pct(r.cpu), pct(r.io), r.tuples == null ? 'None' : r.tuples.toLocaleString(), withError(r)]);
   if (!fresh) $('h-rows').prepend(...old);
   found += d.queries.length; $('h-more').hidden = !d.more;
   if (m) $('h-charts').replaceChildren(

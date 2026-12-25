@@ -64,6 +64,7 @@ facts = []
 try:
     facts += ["Before:"] + log_facts()
     db.read_log(DATABASE).take(0)
+    time.sleep(3)                             # errors of the test before this one are then too old to be mixed up
     run("good", GOOD)
     run("fails", FAILS)
     slow = threading.Thread(target=run, args=("stopped", STOPPED))
@@ -93,4 +94,11 @@ got = {name: [(q["outcome"], q["session"] is not None, q["login"] is not None) f
 want = {"good": [(None, True, True)], "fails": [("failed", True, True)], "stopped": [("stopped", True, True)]}
 if got != want:
     sys.exit(f"The helper does not see what it should.\n  expected {want}\n  found    {got}\n  messages {errors}\n  " + "\n  ".join(facts))
+if not known.messages:
+    print(f"The helper cannot read MonetDB's server log, so error messages will be missing: {h.error_log.problem}")
+elif not any(q["outcome"] == "failed" and q["error"] == "division by zero." for q in found):
+    sys.exit("The helper does not find the error message of a failed query.\n  "
+             f"found    {[(q['outcome'], q['error']) for q in found]}\n  in log   {h.error_log.read(DATABASE)[-5:]}")
+else:
+    print("The helper finds the message of a failed query.")
 print("The helper sees sessions, failed queries and stopped queries.")

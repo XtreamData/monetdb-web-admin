@@ -34,7 +34,7 @@ flowchart LR
 
 The portal must see and stop other people's queries, but must never read or change the data in their tables. MonetDB cannot give a login the first without the second: its `sysadmin` role allows everything, and it has no read-only transactions. So the powerful login is kept away from the portal.
 
-1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It accepts no SQL.
+1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
 2. **Separate Linux accounts.** The portal runs as `webadmin`, the helper as `webadmin-helper`. The portal cannot read the helper's password, change any program code, or use the `monetdb` command. Nobody can sign in with these accounts.
 3. **A test guards the list.** [`tests/test_helper.py`](../tests/test_helper.py) fails if the helper gets a new action or statement. That needs a decision first.
 4. **Passwords in query texts are hidden** before they leave the helper. The queries of the portal's own database are never shown. This looks for words such as "password" and cannot recognise every secret.
@@ -52,6 +52,8 @@ What it does not cover:
 - **Session:** the log does not hold it, but the list of recent queries does, under the same query number. That list is short, so on a very busy database the session of some fast queries is unknown. MonetDB uses session numbers again, so the portal counts a session number and its sign-in time together.
 - **Failed or stopped:** MonetDB notes the text of a query when it starts, and its times only when it ends well. A query that has ended, with a text but without times, was stopped if MonetDB marked it so, and has failed otherwise. Its duration is rounded to seconds.
 - **After a start of the helper:** queries that had ended just before are not judged, because the log may have been off or left out fast queries. A failed query of that moment can be missing.
+- **Error message:** comes from MonetDB's server log. The helper asks MonetDB where that is, and follows it. The log has whole seconds and a name per connection, but no session or query number. When a session fails without others failing at that moment, the helper learns its name and recognises it from then on. If several messages are possible, the portal shows them all as "One of these".
+- **A message can hold a value from your data,** such as text that is not a number. Everyone who can sign in can read it.
 - **Not counted as failed:** queries MonetDB refuses before they start, such as a typing mistake or a missing table. It keeps no record of them.
 - The helper empties MonetDB's log after 2,000 rows, because it grows without limit. If you use this log yourself, leave history off for that database.
 - Queries that finish while the log is emptied, or just before a database stops, can be missing. At most 5,000 a minute are kept per database: first what failed or was stopped, then the slowest.

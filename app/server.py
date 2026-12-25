@@ -472,7 +472,7 @@ def query_log(_=Depends(viewer)):
                         "read_at": iso(state.get("read_at")),
                         "error": state.get("error") or (rule and rule["enabled"] and queries.store_error
                                                         and "Queries are read but cannot be stored: " + queries.store_error) or None, "reason": state.get("reason"),
-                        "skipped": state.get("skipped", 0)})
+                        "skipped": state.get("skipped", 0), "messages": state.get("messages", True)})
     return out
 
 

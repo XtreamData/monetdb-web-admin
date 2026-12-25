@@ -44,7 +44,8 @@ class QueryHistory:
 
     def collect(self, name, minimum_ms):
         try:
-            found = helper_client.ask("history", database=name, minimum_ms=minimum_ms)["queries"]
+            answer = helper_client.ask("history", database=name, minimum_ms=minimum_ms)
+            found = answer["queries"]
         except helper_client.HelperError as e:
             if self.state.get(name, {}).get("error") != str(e):
                 log.warning("cannot read the query log of %s: %s", name, e)
@@ -54,7 +55,8 @@ class QueryHistory:
         if skipped:                           # keep what went wrong, and the slowest
             found = sorted(found, key=lambda q: (bool(q["outcome"]), (q["run_us"] or 0) + q["ship_us"]), reverse=True)[:MOST_PER_MINUTE]
         self.waiting.extend((name, q) for q in found)
-        self.state[name] = {"read_at": c.utcnow(), "error": None, "reason": None, "skipped": skipped}
+        self.state[name] = {"read_at": c.utcnow(), "error": None, "reason": None, "skipped": skipped,
+                            "messages": answer["messages"]}
 
     def save(self):
         ids, batch = self.collector.db_ids, list(self.waiting)
@@ -63,7 +65,7 @@ class QueryHistory:
             return dt.datetime.fromisoformat(text.rstrip("Z")) if text else None
         rows = [(ids[name], q["id"], q["user"], moment(q["started"]), moment(q["stopped"]), q["query"], q["pipe"],
                  q["optimize_us"], q["run_us"], q["ship_us"], q["tuples"], q["cpu"], q["io"], q["outcome"],
-                 q["session"], moment(q["login"]))
+                 q["session"], moment(q["login"]), q["error"])
                 for name, q in batch if name in ids]
         if batch and not ids:
             return                            # the portal's database has not been reached yet

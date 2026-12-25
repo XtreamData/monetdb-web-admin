@@ -5,7 +5,7 @@ After=monetdbd.service
 
 [Service]
 User=webadmin-helper
-# The portal's group may use the socket. The monetdb group is needed for "monetdb status".
+# The portal's group may use the socket. The monetdb group is needed for "monetdb status" and to read the server log.
 Group=webadmin
 SupplementaryGroups=monetdb
 RuntimeDirectory=monetdb-webadmin
@@ -13,6 +13,7 @@ RuntimeDirectoryMode=0750
 WorkingDirectory=/opt/monetdb-web-admin/helper
 ExecStart=/opt/monetdb-web-admin/venv/bin/python helper.py
 Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/monetdb-webadmin/settings.env
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes

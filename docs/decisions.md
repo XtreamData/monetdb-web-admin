@@ -20,6 +20,7 @@
 | 2026-12-25 | The numbers in Query history are bars, not lines | Decided by the owner |
 | 2026-12-25 | System resources is part of Overview | Decided by the owner |
 | 2026-12-25 | The helper reads the query log every 5 seconds, with the statements it already had | MonetDB soon forgets which session ran a query, and never says that one failed |
+| 2026-12-25 | The helper may read error messages from MonetDB's server log, only of databases whose queries are collected. Viewers see them too | Decided by the owner. MonetDB keeps the reason of a failure nowhere else. A message can hold a value from the data |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 
 ## Still open

@@ -15,7 +15,7 @@ NOW = dt.datetime(2026, 5, 1, 12, 0)
 
 def query(i, run=1000):
     return {"id": i, "user": "etl", "query": "select 1", "pipe": "p", "optimize_us": 1, "started": "2026-05-01T10:00:00.5Z",
-            "stopped": None, "tuples": 1, "run_us": run, "ship_us": 0, "cpu": 1, "io": 0, "outcome": None, "session": None, "login": None}
+            "stopped": None, "tuples": 1, "run_us": run, "ship_us": 0, "cpu": 1, "io": 0, "outcome": None, "session": None, "login": None, "error": None}
 
 
 class History(unittest.TestCase):
@@ -27,7 +27,7 @@ class History(unittest.TestCase):
 
         def ask(do, **d):
             self.asked.append((do, d))
-            return {"queries": self.found}
+            return {"queries": self.found, "messages": True}
 
         def add(rows):
             if self.down:
@@ -55,9 +55,9 @@ class History(unittest.TestCase):
         self.assertEqual([r[:4] for r in self.stored], [(4, 1, "etl", dt.datetime(2026, 5, 1, 10, 0, 0, 500000))])
 
     def test_session_and_outcome_are_stored(self):
-        self.found = [{**query(7, None), "outcome": "failed", "session": 3, "login": "2026-05-01T09:00:00Z"}]
+        self.found = [{**query(7, None), "outcome": "failed", "session": 3, "login": "2026-05-01T09:00:00Z", "error": "division by zero."}]
         self.q.every_minute()
-        self.assertEqual(self.stored[0][8:], (None, 0, 1, 1, 0, "failed", 3, dt.datetime(2026, 5, 1, 9)))
+        self.assertEqual(self.stored[0][8:], (None, 0, 1, 1, 0, "failed", 3, dt.datetime(2026, 5, 1, 9), "division by zero."))
 
     def test_queries_wait_while_the_database_is_down(self):
         self.down, self.found = True, [query(1)]

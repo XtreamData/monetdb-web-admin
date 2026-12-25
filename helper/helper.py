@@ -5,6 +5,7 @@ from the portal, has no action that reads or changes your tables, and hides pass
 It runs under its own Linux account, so the portal cannot read its password or change its code.
 """
 import collections
+import datetime as dt
 import json
 import logging
 import os
@@ -26,11 +27,14 @@ CREDENTIALS = os.environ.get("WEBADMIN_HELPER_CREDENTIALS", "/etc/monetdb-webadm
 PORTAL_ACCOUNT = os.environ.get("WEBADMIN_PORTAL_ACCOUNT", "webadmin")
 PORTAL_DATABASE = "webadmin"                  # its queries hold password hashes, so nobody sees them
 LOGIN = "webadmin_helper"
+DBFARM = os.environ.get("WEBADMIN_DBFARM", "/var/monetdb5/dbfarm")
 LONGEST_TEXT = 10000                         # characters kept of a query in the history
 EMPTY_AT = 2000                               # rows in MonetDB's query log before it is emptied
 KEEP_SECONDS = 2                              # several viewers share one answer
 READ_SECONDS = 5                              # MonetDB remembers the session of only the last 64 queries or so
 FORGET_SECONDS = 300                          # stop reading when the portal no longer asks
+WAIT_SECONDS = 1                              # for an error message to appear in the server log
+LONGEST_MESSAGE = 1000
 MOST_READY = 50000                            # ended queries waiting for the portal, per database
 
 # Every statement the helper can run. tests/test_helper.py checks that this list does not grow unnoticed.
@@ -51,8 +55,15 @@ SQL = {
     "log_calls": "SELECT id, \"start\", \"stop\", tuples, run, ship, cpu, io FROM sys.querylog_calls",
 }
 STATUS_COMMAND = ["monetdb", "status", "-l"]
+LOG_COMMAND = ["monetdbd", "get", "logfile", DBFARM]            # where MonetDB writes its server log
 DATABASE_NAME = re.compile(r"[A-Za-z0-9_-]{1,255}")
 SECRET = re.compile(r"passw|passphrase|secret|token|credential|api_?key", re.I)
+
+
+# An error in the server log: time, database, connection, message
+ERROR_LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ERR ([^\s\[]+)\[\d+\]: (?:message repeated \d+ times: )?"
+                        r"#([^:]+): createExceptionInternal: ERROR: (.*)")
+EXCEPTION = re.compile(r"(?:\w+Exception|Deprecated operation):[^:]*:(?:[0-9A-Z]{5}!)?(.*)")
 
 
 class Refused(Exception):
@@ -75,6 +86,89 @@ def number(oid):
 
 def iso(t):
     return t.isoformat() + "Z" if t else None
+
+
+class ErrorLog:
+    """Follows MonetDB's server log. It keeps only error messages, and only of databases that were asked for."""
+    START = 256 * 1024                        # how far back it looks at first
+    AGAIN = 60                                # seconds before it tries again after a problem
+    LOOK = 600                                # seconds before it asks MonetDB again where the log is
+
+    def __init__(self):
+        self.guard = threading.Lock()
+        self.errors = {}                      # per database: (time in UTC, connection, message)
+        self.path = self.file = self.problem = None
+        self.rest, self.looked_at, self.failed_at = b"", 0, None
+
+    @staticmethod
+    def where():
+        r = subprocess.run(LOG_COMMAND, capture_output=True, text=True, timeout=10, cwd="/")
+        found = re.search(r"^logfile\s+(/.+)$", r.stdout, re.M)
+        if not found:
+            raise OSError((r.stderr.strip() or "MonetDB does not say where its log is")[:300])
+        return found[1].strip()
+
+    def read(self, name):
+        """The errors of this database, oldest first, or None if the log cannot be read."""
+        with self.guard:
+            self.errors.setdefault(name, collections.deque(maxlen=2000))
+            if self.failed_at is not None and time.monotonic() - self.failed_at < self.AGAIN:
+                return None
+            try:
+                self.catch_up()
+            except (OSError, subprocess.SubprocessError) as e:
+                if str(e) != self.problem:
+                    log.warning("cannot read MonetDB's server log, so error messages are missing: %s", e)
+                self.problem, self.failed_at = str(e), time.monotonic()
+                self.close()
+                return None
+            self.problem = self.failed_at = None
+            return list(self.errors[name])
+
+    def close(self):
+        if self.file:
+            self.file.close()
+        self.file, self.rest = None, b""
+
+    def open(self, start):
+        self.close()
+        self.file = open(self.path, "rb")
+        if start:
+            self.file.seek(start)
+            self.file.readline()              # most likely half a line
+
+    def catch_up(self):
+        if self.file is None or time.monotonic() - self.looked_at > self.LOOK:
+            path, self.looked_at = self.where(), time.monotonic()
+            if self.file is None:
+                self.path = path
+                self.open(max(0, os.path.getsize(path) - self.START))
+            elif path != self.path:           # the log was moved
+                self.take()
+                self.path = path
+                self.open(0)
+        self.take()
+        now, mine = os.stat(self.path), os.fstat(self.file.fileno())
+        if (now.st_dev, now.st_ino) != (mine.st_dev, mine.st_ino) or now.st_size < self.file.tell():
+            self.open(0)                      # a new file, for example made by logrotate
+            self.take()
+
+    def take(self):
+        *lines, self.rest = (self.rest + self.file.read()).split(b"\n")
+        for line in lines:
+            found = ERROR_LINE.match(line.decode(errors="replace"))
+            if not found or found[2] not in self.errors:
+                continue
+            errors, text = self.errors[found[2]], EXCEPTION.match(found[4])
+            when = dt.datetime.fromtimestamp(time.mktime(time.strptime(found[1], "%Y-%m-%d %H:%M:%S")), dt.timezone.utc)
+            when = when.replace(tzinfo=None)
+            if text:
+                errors.append((when, found[3], text[1].strip()))
+            elif errors and errors[-1][1] == found[3]:           # the next line of the same message
+                errors[-1] = (*errors[-1][:2], errors[-1][2] + " " + found[4].strip())
+
+
+error_log = ErrorLog()
 
 
 class Databases:
@@ -166,12 +260,12 @@ class Databases:
             name, ("log_on", 0), ("queue",), ("sessions",), ("log_calls",), ("log_texts",))
         if known.connection is not self.connections[name]:       # perhaps restarted, and then its numbers start again
             known.start_again(self.connections[name], queue)
-        known.add(queue, sessions, texts, calls)
+        known.add(queue, sessions, texts, calls, error_log.read(name))
         if max(len(texts), len(calls)) >= EMPTY_AT:
             # Read once more just before emptying, so that hardly anything can end in between
             queue, sessions, calls, texts, _, after = self.run(
                 name, ("queue",), ("sessions",), ("log_calls",), ("log_texts",), ("log_empty",), ("queue",))
-            known.add(queue, sessions, texts, calls)
+            known.add(queue, sessions, texts, calls, error_log.read(name))
             known.emptied(after)
         known.read_at = time.monotonic()
         return known
@@ -216,8 +310,13 @@ class QueryLog:
         # queries, or was off. Then missing times do not mean that it failed.
         self.done = {row[0] for row in queue if row[6] is not None}
         self.waiting = []                     # ended well, but not seen in the queue yet
+        self.failed = []                      # (since when, query): waiting a moment for its error message
+        self.log_names = {}                   # (session, when it signed in): its name in the server log
+        self.failures = collections.deque(maxlen=500)            # (second, session, sign-in) of recent failures
 
-    def add(self, queue, sessions, texts, calls):
+    def add(self, queue, sessions, texts, calls, errors=None):
+        """errors: what the server log says, or None if it cannot be read."""
+        self.messages = errors is not None
         self.logins.update((row[0], row[2]) for row in sessions)
         ended = {}
         for tag, session, user, started, status, _, finished, *_ in queue:
@@ -250,6 +349,7 @@ class QueryLog:
                 else:                         # it started after the queue was read, so look once more next time
                     self.waiting.append(call)
 
+        self.explain(errors)
         listed = {row[0] for row in queue}
         for tag, (started, status) in list(self.active.items()):
             if tag in ended or tag in self.done:
@@ -268,12 +368,56 @@ class QueryLog:
         if len(self.done) > 20000:
             self.done = set(sorted(self.done)[-10000:])
 
+    def explain(self, errors):
+        """Adds the error message to queries that failed a moment ago."""
+        still = []
+        for since, q, finished, who in self.failed:
+            if errors is not None and time.monotonic() - since < WAIT_SECONDS:
+                still.append((since, q, finished, who))          # MonetDB may still be writing it
+                continue
+            if errors and finished:
+                message = self.find_message(errors, finished, who)
+                q["error"] = hide_secrets(message)[:LONGEST_MESSAGE] if message else None
+            self.ready.append(q)
+        self.failed = still
+
+    def find_message(self, errors, finished, who):
+        """The log has whole seconds and a name per connection, but no session. So look for errors of that moment,
+        and remember which name belongs to which session as soon as there is no doubt."""
+        near = [e for e in errors if abs((e[0] - finished).total_seconds()) <= 1 and "received stop signal" not in e[2]]
+        mine = self.log_names.get(who)
+        others = {name for session, name in self.log_names.items() if session != who}
+        if mine:
+            near = [e for e in near if e[1] == mine] or [e for e in near if not e[1].startswith("client")]
+        else:
+            near = [e for e in near if e[1] not in others]
+        names = {e[1] for e in near}
+        if len(names) == 1:
+            closest = min(abs((e[0] - finished).total_seconds()) for e in near)
+            near = [e for e in near if abs((e[0] - finished).total_seconds()) == closest]
+            alone = not any(other != who and abs((at - finished).total_seconds()) <= 2 for at, other in self.failures)
+            if not mine and alone and None not in who and near[0][1].startswith("client"):
+                self.log_names[who] = near[0][1]
+        messages = list(dict.fromkeys(e[2] for e in near))
+        if len(messages) > 1:
+            return "One of these: " + " | ".join(messages[:5])
+        if messages:
+            return messages[0]
+        # MonetDB leaves out a line that repeats the one before
+        before = [e for e in errors if e[0] <= finished]
+        return before[-1][2] if mine and before and before[-1][1] == mine else None
+
     def give(self, i, start, stop, run, ship, tuples, cpu, io, outcome):
         owner, _, query, pipe, optimize = self.texts[i]
         session, login = self.where.get(i, (None, None))
-        self.ready.append({"id": i, "user": owner, "session": session, "login": iso(login), "query": query, "pipe": pipe,
-                           "optimize_us": optimize, "started": iso(start), "stopped": iso(stop), "tuples": tuples,
-                           "run_us": run, "ship_us": ship, "cpu": cpu, "io": io, "outcome": outcome})
+        q = {"id": i, "user": owner, "session": session, "login": iso(login), "query": query, "pipe": pipe,
+             "optimize_us": optimize, "started": iso(start), "stopped": iso(stop), "tuples": tuples,
+             "run_us": run, "ship_us": ship, "cpu": cpu, "io": io, "outcome": outcome, "error": None}
+        if outcome == "failed" and self.messages:
+            self.failures.append((stop or start, (session, login)))
+            self.failed.append((time.monotonic(), q, stop, (session, login)))
+        else:
+            self.ready.append(q)
 
     def emptied(self, queue):
         """A query that ended just before the log was emptied left no times, which does not mean that it failed."""
@@ -340,7 +484,8 @@ def do_history(request):
         raise Refused("invalid", "The minimum duration is not valid.")
     databases.check(name)
     with databases.lock(name):
-        return {"queries": databases.read_log(name).take(minimum)}
+        known = databases.read_log(name)
+        return {"queries": known.take(minimum), "messages": known.messages}
 
 
 def do_history_off(request):
