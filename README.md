@@ -60,7 +60,8 @@ sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh testdb
 | To | Run on the server |
 |---|---|
 | Update to the newest version, and renew the certificate if it ends within 30 days | `sudo bash /opt/monetdb-web-admin/scripts/deploy.sh` |
-| Go back to an older version, from 0.3.0 on | `sudo bash /opt/monetdb-web-admin/scripts/deploy.sh COMMIT`. The portal shows its commit in brackets, such as 0.3.0 (1a2b3c4) |
+| Go back to an older version, from 0.3.0 on | `sudo bash /opt/monetdb-web-admin/scripts/deploy.sh 0.11.0`. Return to the newest one with the same command without a number |
+| See all versions | `sudo bash /opt/monetdb-web-admin/scripts/deploy.sh list` |
 | Set a new password for someone who is locked out | `cd /opt/monetdb-web-admin/app && sudo -u webadmin ../venv/bin/python manage.py reset-password NAME`, then `sudo systemctl restart monetdb-webadmin` |
 | Read the portal's messages | `sudo journalctl -u monetdb-webadmin -u monetdb-webadmin-helper` |
 

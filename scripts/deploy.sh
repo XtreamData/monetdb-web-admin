@@ -1,8 +1,8 @@
 #!/bin/bash
 # Installs or updates the portal in /opt/monetdb-web-admin.
 #   sudo bash scripts/deploy.sh            newest version
-#   sudo bash scripts/deploy.sh COMMIT     a given version, from 0.3.0 on, also to go back.
-#                                          The portal shows its commit in brackets, such as 0.3.0 (1a2b3c4)
+#   sudo bash scripts/deploy.sh 0.11.0     a given version, from 0.3.0 on, also to go back
+#   sudo bash scripts/deploy.sh list       shows the versions, and changes nothing
 set -euo pipefail
 
 ROOT=/opt/monetdb-web-admin
@@ -12,6 +12,14 @@ SOURCE=https://github.com/XtreamData/monetdb-web-admin
 [ "$(id -u)" -eq 0 ] || { echo "Run this with sudo."; exit 1; }
 umask 022
 
+# Every version: its commit, number and date, newest first. A version is the commit that changed RELEASE.
+versions() {
+  local commit
+  for commit in $(git rev-list origin/main -- RELEASE); do
+    echo "$(git rev-parse --short "$commit") $(git show "$commit:RELEASE") $(git show -s --format=%cs "$commit")"
+  done
+}
+
 # 1. Get the version, then continue with that version's own copy of this script.
 #    Everything in ROOT belongs to root, so the portal cannot change its own code.
 if [ -z "${WEBADMIN_FETCHED:-}" ]; then
@@ -19,8 +27,18 @@ if [ -z "${WEBADMIN_FETCHED:-}" ]; then
   cd "$ROOT"
   if [ -n "$(git status --porcelain)" ]; then echo "There are local changes in $ROOT. Stopping."; exit 1; fi
   git fetch -q origin
-  if [ $# -gt 0 ]; then
-    git checkout -q --detach "$1"
+  if [ "${1:-}" = list ]; then
+    echo "Installed: $(cat VERSION 2> /dev/null || echo none)"
+    versions | awk '{print $2, "of", $3}'
+    exit 0
+  elif [ $# -gt 0 ]; then
+    commit=$(versions | awk -v wanted="${1#v}" '$2 == wanted {print $1; exit}')
+    if [ -z "$commit" ] && [[ $1 =~ ^[0-9a-f]{7,40}$ ]]; then commit=$1; fi       # the code of a commit works too
+    if [ -z "$commit" ]; then
+      echo "There is no version $1. Nothing was changed. See the versions with: sudo bash scripts/deploy.sh list"
+      exit 1
+    fi
+    git checkout -q --detach "$commit"
   else
     git checkout -q main
     git merge -q --ff-only origin/main
