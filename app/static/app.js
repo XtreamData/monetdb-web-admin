@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'alerts', 'queries', 'history', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
+const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -373,13 +373,19 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Query history', change_alert_rule: 'Alert rule', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', refused: 'Refused' };
 let auditLast = null;
 async function drawAudit(fresh) {
   let list; try { list = await api('/api/audit?search=' + encodeURIComponent($('audit-q').value) + (fresh || !auditLast ? '' : '&before=' + auditLast)); } catch (e) { return message('audit-err', e.message); }
   const made = list.map((r) => {
     const tr = el('tr'), good = r.outcome === 'succeeded';
-    tr.append(el('td', when(r.at)), el('td', r.user), el('td', ACTIONS[r.action] || r.action), el('td', r.detail || ''), el('td', good ? 'Succeeded' : (r.outcome === 'refused' ? 'Refused' : 'Failed') + (r.error ? ': ' + r.error : ''), good ? '' : 'critical'), el('td', r.address || ''));
+    const result = el('td', good ? 'Succeeded' : (r.outcome === 'refused' ? 'Refused' : 'Failed') + (r.error ? ': ' + r.error : ''), good ? '' : 'critical'), detail = el('td');
+    result.style.minWidth = '130px';
+    // After an action on a query, its text follows behind two spaces
+    const cut = /_query$/.test(r.action) ? (r.detail || '').indexOf(')  ') : -1;
+    if (cut < 0) detail.textContent = r.detail || ''; else detail.append(el('div', r.detail.slice(0, cut + 1)), queryText(r.detail.slice(cut + 3)));
+    detail.style.overflowWrap = 'anywhere'; const user = el('td'); user.append(el('div', r.user, 'client'));
+    tr.append(el('td', when(r.at), 'nobreak'), user, el('td', ACTIONS[r.action] || r.action, 'nobreak'), result, el('td', r.address || '', 'nobreak'), detail);
     return tr;
   });
   if (fresh) $('audit-rows').replaceChildren(...made); else $('audit-rows').append(...made);

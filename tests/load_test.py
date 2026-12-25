@@ -198,7 +198,7 @@ class Test:
         threads = [threading.Thread(target=self.session, args=(i, plan[i::o.sessions]), daemon=True) for i in range(o.sessions)]
         disk = data_disk()
         before, start, shown = used(disk), time.monotonic(), 0
-        print(f"Running {o.queries} queries over {o.sessions} sessions. Open Queries and sessions in the portal. Ctrl+C stops the test.")
+        print(f"Running {o.queries} queries over {o.sessions} sessions. Open Sessions and Queries in the portal. Ctrl+C stops the test.")
         for t in threads:
             t.start()
         while any(t.is_alive() for t in threads):
@@ -233,7 +233,7 @@ class Test:
         for outcome in ("failed", "session failed"):
             if self.results[outcome]:
                 print(f"  {outcome.capitalize()}: {self.results[outcome]}. The first message: {self.examples[outcome]}")
-        print("In two minutes, look for them in Query history. Fill in one user, such as load_report.")
+        print("In two minutes, look for them in Query History. Fill in one user, such as load_report.")
 
 
 def main():

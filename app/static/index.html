@@ -68,10 +68,10 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div class="shell" id="shell" hidden>
 <nav aria-label="Main">
 <div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="9" width="5" height="13" rx="1" fill="#6FC2B8"/><rect x="9.5" y="2" width="5" height="20" rx="1" fill="#C9B4F2"/><rect x="17" y="6" width="5" height="16" rx="1" fill="#6FC2B8"/></svg><div>MonetDB<br>Web Admin</div></div>
-<a href="#overview">Overview</a><a href="#alerts">Alerts <span id="nav-alerts" class="count" hidden></span></a><a href="#queries">Queries and sessions</a><a href="#history">Query history</a><a href="#databases">Databases</a>
-<div data-admin><a href="#users">Users</a><a href="#audit">Audit log</a><a href="#settings">Settings</a></div>
+<a href="#overview">Overview</a><a href="#queries">Sessions and Queries</a><a href="#history">Query History</a><a href="#alerts">Alerts <span id="nav-alerts" class="count" hidden></span></a><a href="#databases">Databases</a>
+<div data-admin><a href="#users">Users</a><a href="#audit">Audit Log</a><a href="#settings">Settings</a></div>
 <div class="meta"><div id="m-user"></div><div id="m-server"></div><div id="m-at"></div><div id="m-version"></div></div>
-<a href="#password">Change password</a><button class="btn" id="signout" type="button">Sign out</button>
+<a href="#password">Change Password</a><button class="btn" id="signout" type="button">Sign Out</button>
 </nav>
 <main>
 <div class="notice" id="offline" role="status" hidden></div>
@@ -90,18 +90,18 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div class="card"><h2>Earlier</h2><div class="scroll"><table><thead><tr><th scope="col">Started</th><th scope="col">Lasted</th><th scope="col">Level</th><th scope="col" style="width:60%">What</th></tr></thead><tbody id="a-past"></tbody></table></div></div>
 </section>
 <section data-page="queries" hidden>
-<header><div><h1>Queries and sessions</h1><div class="sub" id="q-sub"></div></div><label>Database<select id="q-db"></select></label></header>
+<header><div><h1>Sessions and Queries</h1><div class="sub" id="q-sub"></div></div><label>Database<select id="q-db"></select></label></header>
 <div class="notice" id="q-note" role="status" hidden></div>
 <p class="err" id="q-err" role="alert" hidden></p>
 <div id="q-body">
 <div class="card"><h2>Active queries</h2><div class="scroll"><table><thead><tr><th scope="col">Tag</th><th scope="col">Session ID</th><th scope="col">User</th><th scope="col">Status</th><th scope="col">Running for</th><th scope="col">Workers</th><th scope="col">Memory</th><th scope="col" style="width:40%">Query</th><th scope="col" data-admin>Actions</th></tr></thead><tbody id="q-active"></tbody></table></div></div>
 <div class="card"><h2>Sessions</h2><div class="scroll"><table><thead><tr><th scope="col">Session ID</th><th scope="col">User</th><th scope="col">Application</th><th scope="col">Host</th><th scope="col">Address</th><th scope="col">Signed in</th><th scope="col">Idle</th><th scope="col">Limits</th></tr></thead><tbody id="q-sessions"></tbody></table></div></div>
-<div class="card"><h2>Recently ended</h2><p class="hint">The last few queries. MonetDB does not tell here which of them failed. Query history shows that.</p><div class="scroll"><table><thead><tr><th scope="col">Ended</th><th scope="col">Session ID</th><th scope="col">User</th><th scope="col">Status</th><th scope="col">Took</th><th scope="col" style="width:50%">Query</th></tr></thead><tbody id="q-done"></tbody></table></div></div>
+<div class="card"><h2>Recently ended</h2><p class="hint">The last few queries. MonetDB does not tell here which of them failed. Query History shows that.</p><div class="scroll"><table><thead><tr><th scope="col">Ended</th><th scope="col">Session ID</th><th scope="col">User</th><th scope="col">Status</th><th scope="col">Took</th><th scope="col" style="width:50%">Query</th></tr></thead><tbody id="q-done"></tbody></table></div></div>
 </div>
 <dialog id="q-ask" aria-labelledby="q-ask-title"><h2 id="q-ask-title"></h2><p id="q-ask-text"></p><pre id="q-ask-sql"></pre><div class="acts"><button class="btn main" id="q-yes" type="button"></button><button class="btn" id="q-no" type="button">Cancel</button></div></dialog>
 </section>
 <section data-page="history" hidden>
-<header><div><h1>Query history</h1><div class="sub">Queries that have ended, collected once a minute. Those still running are under <a href="#queries">Queries and sessions</a>.</div></div></header>
+<header><div><h1>Query History</h1><div class="sub">Queries that have ended, collected once a minute. Those still running are under <a href="#queries">Sessions and Queries</a>.</div></div></header>
 <p class="err" id="h-err" role="alert" hidden></p>
 <div class="notice" id="h-note" role="status" hidden></div>
 <form class="card inline" id="h-form">
@@ -138,10 +138,10 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div class="card"><div class="scroll"><table><thead><tr><th scope="col">User name</th><th scope="col">Full name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last sign-in</th><th scope="col">Actions</th></tr></thead><tbody id="user-rows"></tbody></table></div></div>
 </section>
 <section data-page="audit" hidden>
-<header><div><h1>Audit log</h1><div class="sub">Who did what, newest first</div></div></header>
+<header><div><h1>Audit Log</h1><div class="sub">Who did what, newest first</div></div></header>
 <form class="card inline" id="audit-form"><label>Find a user, action or detail<input id="audit-q" type="search" maxlength="200"></label><button class="btn">Search</button></form>
 <p class="err" id="audit-err" role="alert" hidden></p>
-<div class="card"><div class="scroll"><table><thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Action</th><th scope="col">Detail</th><th scope="col">Result</th><th scope="col">From</th></tr></thead><tbody id="audit-rows"></tbody></table></div><button class="btn" id="audit-more" type="button" hidden>Show older</button></div>
+<div class="card"><div class="scroll"><table><thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Action</th><th scope="col">Result</th><th scope="col">From</th><th scope="col" style="width:50%">Detail</th></tr></thead><tbody id="audit-rows"></tbody></table></div><button class="btn" id="audit-more" type="button" hidden>Show older</button></div>
 </section>
 <section data-page="settings" hidden>
 <header><div><h1>Settings</h1><div class="sub">Settings of this portal</div></div></header>
@@ -159,7 +159,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div class="scroll"><table><thead><tr><th scope="col">Database</th><th scope="col">Collecting</th><th scope="col">At least, ms</th><th scope="col" style="width:45%">Status</th><th scope="col">Actions</th></tr></thead><tbody id="h-rules"></tbody></table></div></div>
 </section>
 <section data-page="password" hidden>
-<header><div><h1>Change password</h1><div class="sub" id="pw-why"></div></div></header>
+<header><div><h1>Change Password</h1><div class="sub" id="pw-why"></div></div></header>
 <form class="card form" id="pw-form">
 <input type="text" id="pw-user" autocomplete="username" hidden>
 <label>Current password<input id="pw-old" type="password" autocomplete="current-password" required></label>

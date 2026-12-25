@@ -10,3 +10,4 @@
 - Schema changes are new numbered files in `sql/`. Don't edit a file that has been applied.
 - Tests: `python -m unittest discover tests`. On a server with MonetDB, also `tests/live_testdb.py` (`scripts/deploy.sh` runs it too).
 - Text on screens and in documents: plain, short English.
+- Names of pages, in the left panel and as page titles, use title case: "Sessions and Queries", "Audit Log". The order in the panel is the owner's choice.

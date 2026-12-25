@@ -5,9 +5,9 @@ The mock-up shows where the portal is heading. All figures in it are sample data
 | Screen | Reads | Actions (Admin only) | Milestone |
 |---|---|---|---|
 | Overview | Host readings, alerts, `monetdb status -l` | None | 1, works. Includes System resources |
-| Queries and sessions | `sys.queue('ALL')`, `sys.sessions` | `sys.pause`, `sys.resume`, `sys.stop` | 3, works |
+| Sessions and Queries | `sys.queue('ALL')`, `sys.sessions` | `sys.pause`, `sys.resume`, `sys.stop` | 3, works |
 | Alerts | Readings, active queries | Change the rules | 6, works in the portal |
-| Query history | `sys.querylog_catalog`, `sys.querylog_calls`, `sys.queue('ALL')`, `sys.sessions`, stored in `webadmin` | None. Turned on and off in Settings | 3, works |
+| Query History | `sys.querylog_catalog`, `sys.querylog_calls`, `sys.queue('ALL')`, `sys.sessions`, stored in `webadmin` | None. Turned on and off in Settings | 3, works |
 | Databases | `monetdb status -l` | `monetdb create`, `start`, `stop`, `kill`, `lock`, `release`, `destroy` | 1 (reading works), 4 |
 | Storage and statistics | `sys.tablestorage`, `sys.storage`, `sys.statistics`, `sys.deltas` | `sys.analyze`, `sys.vacuum` | 5 |
 | Backups | `monetdb snapshot list` | `monetdb snapshot create`, `restore`, `destroy` | 5 |

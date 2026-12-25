@@ -24,6 +24,7 @@
 | 2026-12-25 | Query history shows the client's address, host and application, also to Viewers | Decided by the owner. They can point to a person, and are removed with the query |
 | 2026-12-25 | The helper looks at recent queries and sessions every second, and stays out of MonetDB's query log | Decided by the owner. A look takes about 2 milliseconds, and short sessions are seen |
 | 2026-12-25 | Statements that MonetDB does not log are in Query history as "Ended" | Decided by the owner. Otherwise CREATE and DROP would be missing |
+| 2026-12-25 | Page names use title case. The panel shows, in this order: Overview, Sessions and Queries, Query History, Alerts, Databases, Users, Audit Log, Settings | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 
 ## Still open
