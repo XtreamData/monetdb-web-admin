@@ -3,6 +3,7 @@
 Uses testdb only, and reads and changes no tables. scripts/deploy.sh runs it as the helper's own account.
 """
 import json
+import logging
 import os
 import sys
 import threading
@@ -22,6 +23,7 @@ for step in range(60):
     x = f"sin({x})" if step % 2 else f"cos({x})"
 STOPPED = f"SELECT sum({x}) AS live_stopped FROM sys.generate_series(cast(0 AS bigint), cast(6000000 AS bigint))"
 
+logging.getLogger("pymonetdb").setLevel(logging.CRITICAL)       # some sign-ins below must fail, and that is no error
 h.EMPTY_AT = 10 ** 9                          # leave the rows for the helper that is running now
 db = h.databases
 try:

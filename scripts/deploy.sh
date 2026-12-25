@@ -3,7 +3,8 @@
 #   sudo bash scripts/deploy.sh            newest version
 #   sudo bash scripts/deploy.sh 0.11.0     a given version, from 0.3.0 on, also to go back
 #   sudo bash scripts/deploy.sh list       shows the versions, and changes nothing
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "Stopped: line $LINENO of deploy.sh failed. Nothing after it was done." >&2' ERR
 
 ROOT=/opt/monetdb-web-admin
 CONF=/etc/monetdb-webadmin
@@ -32,7 +33,7 @@ if [ -z "${WEBADMIN_FETCHED:-}" ]; then
     versions | awk '{print $2, "of", $3}'
     exit 0
   elif [ $# -gt 0 ]; then
-    commit=$(versions | awk -v wanted="${1#v}" '$2 == wanted {print $1; exit}')
+    commit=$(versions | awk -v wanted="${1#v}" '$2 == wanted {print $1}')      # read them all: stopping early breaks the pipe
     if [ -z "$commit" ] && [[ $1 =~ ^[0-9a-f]{7,40}$ ]]; then commit=$1; fi       # the code of a commit works too
     if [ -z "$commit" ]; then
       echo "There is no version $1. Nothing was changed. See the versions with: sudo bash scripts/deploy.sh list"
