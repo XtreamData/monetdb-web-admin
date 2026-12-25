@@ -154,6 +154,31 @@ class Access(unittest.TestCase):
         self.assertEqual([(e["action"], e["outcome"], e["detail"]) for e in self.store.log if "sign" not in e["action"] and e["user"] == "ada"],
                          [("stop_database", "succeeded", "sales"), ("start_maintenance", "failed", "webadmin")])
 
+    def test_settings_of_a_database(self):
+        asked = []
+
+        def helper(do, wait=0, **details):
+            asked.append(do)
+            if do == "settings":
+                return {"settings": [], "limits": {}}
+            if not details["restart"]:
+                raise server.helper_client.HelperError("running", "The database must restart to change its settings.")
+            return {"state": "running", "maintenance": False}
+        change = {"database": "sales", "new": {"memmaxsize": str(12 * 1024 ** 3), "nclients": None}, "was": {"memmaxsize": None, "nclients": "64"}, "restart": True}
+        with mock.patch.object(server.helper_client, "ask", helper):
+            self.assertEqual(self.client(None).get("/api/database-settings?database=sales").status_code, 401)
+            for who, code in ((None, 401), ("vic", 403)):
+                self.assertEqual(self.client(who).put("/api/database-settings", json=change).status_code, code)
+            self.assertEqual(self.client("vic").get("/api/database-settings?database=sales").status_code, 200)
+            self.assertEqual(asked, ["settings"])
+            t = self.client("ada")
+            self.assertEqual(t.put("/api/database-settings", json=change).json(), {"state": "running", "maintenance": False})
+            self.assertEqual(t.put("/api/database-settings", json={**change, "restart": False}).status_code, 409)
+            for bad in ({"new": {}}, {"new": {"nclients": 5}}, {"new": {"nclients": "1" * 41}}, {"new": None}):
+                self.assertEqual(t.put("/api/database-settings", json={**change, **bad}).status_code, 422, bad)
+        self.assertEqual([(e["outcome"], e["detail"]) for e in self.store.log if e["action"] == "change_database_settings"],
+                         [(o, "sales: memory limit from default to 12 GB, connections from 64 to default") for o in ("succeeded", "failed")])
+
     def test_wrong_passwords_are_refused_and_then_slowed_down(self):
         t = self.client()
         for _ in range(a.TRIES_PER_PERSON):

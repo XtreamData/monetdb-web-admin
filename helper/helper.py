@@ -5,6 +5,7 @@ from the portal, has no action that reads or changes your tables, and hides pass
 It runs under its own Linux account, so the portal cannot read its password or change its code.
 """
 import collections
+import contextlib
 import datetime as dt
 import json
 import logging
@@ -35,6 +36,7 @@ LOOK_SECONDS = 1                              # MonetDB remembers only the last 
 READ_SECONDS = 5                              # between readings of the query log
 REMEMBER_SECONDS = 3                          # a session that has just closed may still have ended queries
 SHOW_RECENT = 50                              # ended queries kept for the screen, so our own do not push them out
+AGAIN_SECONDS = 20                            # wait after a problem, for example during maintenance mode
 FORGET_SECONDS = 300                          # stop reading when the portal no longer asks
 WAIT_SECONDS = 1                              # for an error message to appear in the server log
 LONGEST_MESSAGE = 1000
@@ -63,12 +65,16 @@ SQL = {
     "log_calls": "SELECT id, \"start\", \"stop\", tuples, run, ship, cpu, io FROM sys.querylog_calls",
 }
 STATUS_COMMAND = ["monetdb", "status", "-l"]
-# What an Admin can do with a whole database: the command, and the text when it makes no sense now
-DATABASE_COMMANDS = {
-    "start": (["monetdb", "start"], "This database is already running."),
-    "stop": (["monetdb", "stop"], "This database is not running."),
-    "lock": (["monetdb", "lock"], "This database is already in maintenance mode."),
-    "release": (["monetdb", "release"], "This database is not in maintenance mode.")}
+# Every command for a whole database. Its name always comes last: without a name, some of these change all databases
+MONETDB = {"start": ["monetdb", "start"], "stop": ["monetdb", "stop"], "lock": ["monetdb", "lock"], "release": ["monetdb", "release"],
+           "set": ["monetdb", "set"], "inherit": ["monetdb", "inherit"], "get": ["monetdb", "get", "all"]}
+# What an Admin can do with one click, and the text when it makes no sense now
+DATABASE_ACTIONS = {"start": "This database is already running.", "stop": "This database is not running.",
+                    "lock": "This database is already in maintenance mode.", "release": "This database is not in maintenance mode."}
+MEMORY, CORES = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"), os.cpu_count() or 1
+# The settings an Admin can change, with the lowest and highest value. None: yes or no
+SETTINGS = {"memmaxsize": (1024 ** 3, MEMORY), "nclients": (10, 2000), "nthreads": (1, 4 * CORES), "ncopyintothreads": (1, 4 * CORES),
+            "idletimeout": (0, 7 * 86400), "readonly": None}
 COMMAND_SECONDS = 180                         # stopping can take a minute, and starting longer after a crash
 LOG_COMMAND = ["monetdbd", "get", "logfile", DBFARM]            # where MonetDB writes its server log
 DATABASE_NAME = re.compile(r"[A-Za-z0-9_-]{1,255}")
@@ -322,6 +328,8 @@ class Databases:
             for name, known in list(self.logs.items()):
                 if time.monotonic() - known.asked_at > FORGET_SECONDS:
                     continue
+                if time.monotonic() < known.again_at:
+                    continue
                 try:
                     if time.monotonic() - known.read_at < READ_SECONDS:
                         self.look(name, known)
@@ -330,8 +338,8 @@ class Databases:
                     with self.lock(name):
                         if self.logs.get(name) is known:         # not switched off meanwhile
                             self.read_log(name)
-                except Refused:
-                    pass                      # the portal hears about it when it asks
+                except Refused:               # the portal hears about it when it asks
+                    known.again_at = time.monotonic() + AGAIN_SECONDS
                 except Exception:
                     log.exception("%s: reading the query log failed", name)
 
@@ -347,6 +355,7 @@ class QueryLog:
     def __init__(self):
         self.ready = collections.deque(maxlen=MOST_READY)
         self.asked_at = self.read_at = time.monotonic()
+        self.again_at = 0                     # after a problem: wait until then
         self.start_again(None, [])
 
     def start_again(self, connection, recent):
@@ -555,44 +564,139 @@ def change_query(action):
     return do
 
 
-def change_database(action):
-    command, no_sense = DATABASE_COMMANDS[action]
+def monetdb(action, *words):
+    """Runs one of the commands above. The last word is the name of the database."""
+    if action != "get":
+        log.info("%s: %s", words[-1], " ".join([action, *words[:-1]]))
+    try:
+        r = subprocess.run([*MONETDB[action], *words], capture_output=True, text=True, timeout=COMMAND_SECONDS, cwd="/")
+    except subprocess.TimeoutExpired:
+        raise Refused("slow", "MonetDB is still busy with this. Look at the state in a moment.") from None
+    if r.returncode:
+        reason = (r.stderr.strip() or r.stdout.strip() or "MonetDB did not say why.")[:500]
+        log.warning("%s: %s failed: %s", words[-1], action, reason)
+        raise Refused("failed", reason)
+    return r.stdout
 
+
+@contextlib.contextmanager
+def changing(name):
+    """Only one change at a time. Gives the state before the change, and whether maintenance mode is on."""
+    if name == PORTAL_DATABASE:
+        raise Refused("protected", "This is the portal's own database. The portal cannot work without it.")
+    with databases.guard:
+        before = databases.state(name)
+        if name in databases.busy:
+            raise Refused("busy", "This database is being started, stopped or changed. Try again in a moment.")
+        databases.busy.add(name)
+    try:
+        yield before
+    finally:
+        databases.answers.pop(name, None)
+        databases.busy.discard(name)
+        if name in databases.logs:
+            databases.logs[name].again_at = 0
+
+
+def stop(name):
+    with databases.lock(name):                # our own connection must not start it again
+        conn = databases.connections.pop(name, None)
+        try:
+            if conn:
+                conn.close()
+        except Exception:                     # it was broken already
+            pass
+    monetdb("stop", name)
+
+
+def change_database(action):
     def do(request):
         name = request.get("database")
-        if name == PORTAL_DATABASE:
-            raise Refused("protected", "This is the portal's own database. The portal cannot work without it.")
-        with databases.guard:
+        with changing(name) as (state, maintenance):
+            if {"start": state == "running", "stop": state != "running", "lock": maintenance, "release": not maintenance}[action]:
+                raise Refused("gone", DATABASE_ACTIONS[action])
+            if action == "stop":
+                stop(name)
+            else:
+                monetdb(action, name)
             state, maintenance = databases.state(name)
-            if name in databases.busy:
-                raise Refused("busy", "This database is being started, stopped or changed. Try again in a moment.")
-            if (state == "running", state != "running", maintenance, not maintenance)[list(DATABASE_COMMANDS).index(action)]:
-                raise Refused("gone", no_sense)
-            databases.busy.add(name)
-        try:
-            if action == "stop":              # our own connection must not start it again
-                with databases.lock(name):
-                    conn = databases.connections.pop(name, None)
-                    try:
-                        if conn:
-                            conn.close()
-                    except Exception:         # it was broken already
-                        pass
-            databases.answers.pop(name, None)
-            log.info("%s: %s", name, action)
-            try:
-                r = subprocess.run([*command, name], capture_output=True, text=True, timeout=COMMAND_SECONDS, cwd="/")
-            except subprocess.TimeoutExpired:
-                raise Refused("slow", "MonetDB is still busy with this. Look at the state in a moment.") from None
-            if r.returncode:
-                reason = (r.stderr.strip() or r.stdout.strip() or "MonetDB did not say why.")[:500]
-                log.warning("%s: %s failed: %s", name, action, reason)
-                raise Refused("failed", reason)
-            state, maintenance = databases.state(name)
-            return {"state": state, "maintenance": maintenance}
-        finally:
-            databases.busy.discard(name)
+        return {"state": state, "maintenance": maintenance}
     return do
+
+
+def read_settings(name):
+    """All settings of a database: {name: (is it set for this database, value)}"""
+    found = {}
+    for line in monetdb("get", name).splitlines()[1:]:
+        words = line.split(None, 3)
+        if len(words) == 4 and words[0] == name:
+            found[words[1]] = (words[2] == "local", None if words[3] == "<unset>" else words[3].strip())
+    return found
+
+
+def do_settings(request):
+    name = request.get("database")
+    databases.state(name)                     # does it exist?
+    return {"settings": [{"name": key, "own": own, "value": value} for key, (own, value) in read_settings(name).items() if key != "name"],
+            "limits": SETTINGS}
+
+
+def valid_setting(key, value):
+    if key not in SETTINGS:
+        return False
+    limits = SETTINGS[key]
+    return value is None or (value in ("yes", "no") if limits is None else
+                             isinstance(value, str) and re.fullmatch(r"[0-9]{1,18}", value) and limits[0] <= int(value) <= limits[1])
+
+
+def save_settings(name, values):
+    """values: {setting: value, or None for MonetDB's default}"""
+    for key, value in values.items():
+        if value is None:
+            monetdb("inherit", key, name)
+        else:
+            monetdb("set", f"{key}={value}", name)
+
+
+def do_change_settings(request):
+    """MonetDB takes settings only while a database is stopped. Maintenance mode keeps it stopped meanwhile."""
+    name, new, was = request.get("database"), request.get("new"), request.get("was")
+    if not isinstance(new, dict) or not isinstance(was, dict) or not new or new.keys() != was.keys():
+        raise Refused("invalid", "The request is not complete.")
+    for key, value in new.items():
+        if not valid_setting(key, value):
+            raise Refused("invalid", "One of the settings has a value that is not possible.")
+    with changing(name) as (state, maintenance):
+        now = {key: value if own else None for key, (own, value) in read_settings(name).items()}
+        if any(now.get(key) != value for key, value in was.items()):
+            raise Refused("gone", "Someone changed these settings meanwhile. Look at them again.")
+        running = state == "running"
+        if state == "starting":
+            raise Refused("busy", "This database is starting. Try again in a moment.")
+        if running and request.get("restart") is not True:
+            raise Refused("running", "The database must restart to change its settings.")
+        if not maintenance:
+            monetdb("lock", name)
+        try:
+            if running:
+                stop(name)
+            try:
+                save_settings(name, new)
+                if running:
+                    monetdb("start", name)
+            except Refused as e:
+                if e.code == "slow":
+                    raise Refused("slow", "The settings are saved, but the database is still starting. Look at its state in a moment.") from None
+                log.warning("%s: putting the old settings back", name)
+                save_settings(name, was)
+                if running and databases.state(name)[0] != "running":
+                    monetdb("start", name)
+                raise Refused("failed", f"MonetDB did not accept this, so the old settings are back: {e}") from None
+        finally:
+            if not maintenance:
+                monetdb("release", name)
+        state, maintenance = databases.state(name)
+    return {"state": state, "maintenance": maintenance}
 
 
 def do_history(request):
@@ -618,7 +722,8 @@ def do_history_off(request):
 ACTIONS = {"status": do_status, "activity": do_activity,
            "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
            "history": do_history, "history_off": do_history_off,
-           **{f"database_{action}": change_database(action) for action in DATABASE_COMMANDS}}
+           **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},
+           "settings": do_settings, "change_settings": do_change_settings}
 
 
 def answer(line):
@@ -656,6 +761,7 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger("pymonetdb").setLevel(logging.CRITICAL)    # what matters is logged here, and once
     if os.path.exists(SOCKET):
         os.unlink(SOCKET)
     os.umask(0o117)                           # only this account and its group

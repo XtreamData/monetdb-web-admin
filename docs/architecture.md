@@ -34,7 +34,7 @@ flowchart LR
 
 The portal must see and stop other people's queries, but must never read or change the data in their tables. MonetDB cannot give a login the first without the second: its `sysadmin` role allows everything, and it has no read-only transactions. So the powerful login is kept away from the portal.
 
-1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, and turn its maintenance mode on and off, but never of `webadmin`. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
+1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, turn its maintenance mode on and off, and change six of its settings, but never of `webadmin`. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
 2. **Separate Linux accounts.** The portal runs as `webadmin`, the helper as `webadmin-helper`. The portal cannot read the helper's password, change any program code, or use the `monetdb` command. Nobody can sign in with these accounts.
 3. **A test guards the list.** [`tests/test_helper.py`](../tests/test_helper.py) fails if the helper gets a new action or statement. That needs a decision first.
 4. **Passwords in query texts are hidden** before they leave the helper. The queries of the portal's own database are never shown. This looks for words such as "password" and cannot recognise every secret.
@@ -104,3 +104,12 @@ The tables are in [`sql`](../sql). `manage.py migrate` applies new files in orde
 - **Stop:** MonetDB asks the database to end and waits 60 seconds (setting `exittimeout`), then forces it. Data that was committed is safe, and is recovered at the next start.
 - **A stopped database starts again as soon as someone connects,** unless it is in maintenance mode. The helper itself never connects to a stopped database.
 - **Maintenance mode** blocks new sign-ins, except of MonetDB's own administrator (`monetdb`). Whoever is connected stays connected. If the helper has no connection yet, queries and sessions of that database cannot be shown.
+
+## Settings of a database
+
+An Admin can change six settings: memory limit, connections, worker threads, threads for `COPY INTO`, idle timeout and read-only. A Viewer can see them. The list and the lowest and highest values are in `helper/helper.py`.
+
+- **MonetDB takes new settings only while a database is stopped,** and uses them from the next start. So for a running database the helper turns maintenance mode on, stops it, saves the settings, starts it and ends maintenance mode. The portal shows the old and new values and who is connected, and asks first.
+- **If the database does not start with the new settings,** the helper puts the old ones back and starts it again.
+- **If someone else changed a setting meanwhile,** nothing is changed.
+- **The other settings can be seen but not changed.** Some let queries run program code (`embedpy3`, `embedr`, `embedc`, `loadmodules`), and others can stop a database from working.

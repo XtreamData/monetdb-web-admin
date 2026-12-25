@@ -26,6 +26,7 @@
 | 2026-12-25 | Statements that MonetDB does not log are in Query history as "Ended" | Decided by the owner. Otherwise CREATE and DROP would be missing |
 | 2026-12-25 | The helper may start and stop databases, and turn maintenance mode on and off. Admins only, never for `webadmin` | Decided by the owner. The portal shows who is connected and asks first |
 | 2026-12-25 | Page names use title case. The panel shows, in this order: Overview, Sessions and Queries, Query History, Alerts, Databases, Users, Audit Log, Settings | Decided by the owner |
+| 2026-12-25 | The helper may read the settings of a database, and change six of them: memory limit, connections, worker threads, threads for `COPY INTO`, idle timeout and read-only. Admins only, never for `webadmin` | Decided by the owner. MonetDB needs a restart for this, so the portal shows who is connected and asks first. Settings that let queries run program code are left out |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 
 ## Still open

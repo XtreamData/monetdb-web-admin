@@ -51,6 +51,17 @@ finally:
             sys.exit(f"testdb is still in maintenance mode! Run: monetdb release testdb\n  {released}")
 print("The helper turns maintenance mode on and off.")
 
+# Settings: read them, and see that a running database is left alone. Changing them needs a restart, so that is not tried here.
+settings = h.answer(json.dumps({"do": "settings", "database": DATABASE}))
+missing = set(h.SETTINGS) - {s["name"] for s in settings.get("settings", [])}
+if missing:
+    sys.exit(f"The helper cannot read these settings of testdb: {missing}\n  {settings}")
+now = next(s["value"] if s["own"] else None for s in settings["settings"] if s["name"] == "nclients")
+refused = h.answer(json.dumps({"do": "change_settings", "database": DATABASE, "new": {"nclients": "65"}, "was": {"nclients": now}}))
+if refused.get("code") != "running":
+    sys.exit(f"Settings of a running database should need a restart, but the helper answers: {refused}")
+print("The helper reads the settings of a database.")
+
 other = db._connect(DATABASE)
 other.cursor().execute("SET optimizer = 'default_pipe'")        # so that the queries of this test are logged
 h.LOGIN = "nobody"                            # otherwise the helper leaves out its own queries

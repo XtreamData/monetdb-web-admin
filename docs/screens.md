@@ -8,7 +8,7 @@ The mock-up shows where the portal is heading. All figures in it are sample data
 | Sessions and Queries | `sys.queue('ALL')`, `sys.sessions` | `sys.pause`, `sys.resume`, `sys.stop` | 3, works |
 | Alerts | Readings, active queries | Change the rules | 6, works in the portal |
 | Query History | `sys.querylog_catalog`, `sys.querylog_calls`, `sys.queue('ALL')`, `sys.sessions`, stored in `webadmin` | None. Turned on and off in Settings | 3, works |
-| Databases | `monetdb status -l` | `monetdb create`, `start`, `stop`, `kill`, `lock`, `release`, `destroy` | 4. Start, stop and maintenance mode work |
+| Databases | `monetdb status -l` | `monetdb create`, `start`, `stop`, `kill`, `lock`, `release`, `set`, `inherit`, `destroy` | 4. Start, stop, maintenance mode and settings per database work |
 | Storage and statistics | `sys.tablestorage`, `sys.storage`, `sys.statistics`, `sys.deltas` | `sys.analyze`, `sys.vacuum` | 5 |
 | Backups | `monetdb snapshot list` | `monetdb snapshot create`, `restore`, `destroy` | 5 |
 | Configuration | `monetdb get all`, `monetdbd get all` | `monetdb set`, `monetdbd set` | 4 |
@@ -23,6 +23,8 @@ Added in milestone 2, not in the mock-up: sign-in, users, audit log and portal s
 ![Queries and sessions](images/portal-queries.png)
 ![Query history](images/portal-history.png)
 ![Databases](images/portal-databases.png)
+
+![Settings of a database](images/portal-database-settings.png)
 ![Sign-in](images/portal-signin.png)
 ![Users](images/portal-users.png)
 ![Audit log](images/portal-audit.png)

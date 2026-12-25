@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 import threading
-from typing import Literal
+from typing import Annotated, Literal
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -427,7 +427,7 @@ def history(range: str = "1h", _=Depends(viewer)):
 # --- queries and sessions (Viewer looks, Admin acts) ------------------------------------------
 
 HELPER_STATUS = {"unknown": 404, "protected": 403, "stopped": 409, "gone": 409, "not_set_up": 409, "invalid": 400,
-                 "maintenance": 409, "busy": 409}
+                 "maintenance": 409, "busy": 409, "running": 409}
 
 
 def ask_helper(do, **details):
@@ -476,6 +476,44 @@ def change_database(action: Literal["start", "stop", "lock", "release"], body: D
     try:
         # A little longer than the helper waits for MonetDB
         now = ask_helper(f"database_{action}", wait=200, database=body.database)
+    except HTTPException as e:
+        auth.note(a.entry(me["user_name"], outcome="failed", error=e.detail, **entry))
+        raise
+    auth.note(a.entry(me["user_name"], **entry))
+    collector.note_state(body.database, now["state"], now["maintenance"])
+    return now
+
+
+SETTING_NAMES = {"memmaxsize": "memory limit", "nclients": "connections", "nthreads": "worker threads",
+                 "ncopyintothreads": "threads for COPY INTO", "idletimeout": "idle timeout", "readonly": "read-only"}
+
+
+@app.get("/api/database-settings")
+def database_settings(database: str, _=Depends(viewer)):
+    return ask_helper("settings", database=database)
+
+
+Short = Annotated[str, Field(max_length=40)]
+
+
+class DatabaseSettings(Body):
+    """Values as MonetDB writes them. None: MonetDB's default."""
+    database: str = Field(max_length=255)
+    new: dict[Short, Short | None] = Field(min_length=1, max_length=20)
+    was: dict[Short, Short | None] = Field(min_length=1, max_length=20)
+    restart: bool = False
+
+
+@app.put("/api/database-settings")
+def change_database_settings(body: DatabaseSettings, request: Request, me=Depends(admin)):
+    def words(key, value):
+        return "default" if value is None else f"{int(value) / 1024 ** 3:.4g} GB" if key == "memmaxsize" and value.isdigit() else value
+    detail = f"{body.database}: " + ", ".join(
+        f"{SETTING_NAMES.get(k, k)} from {words(k, body.was.get(k))} to {words(k, v)}" for k, v in body.new.items())
+    entry = dict(action="change_database_settings", detail=detail[:4000], address=address(request))
+    try:
+        # At worst: turn maintenance on, stop, set, start, put everything back and start again
+        now = ask_helper("change_settings", wait=900, database=body.database, new=body.new, was=body.was, restart=body.restart)
     except HTTPException as e:
         auth.note(a.entry(me["user_name"], outcome="failed", error=e.detail, **entry))
         raise

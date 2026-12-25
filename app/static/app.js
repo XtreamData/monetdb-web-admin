@@ -35,10 +35,12 @@ function rows(body, list, cells) {
 }
 const acting = {};                                          // databases that are being changed, and the word for it
 function databaseActions(d) {
-  if (d.name === 'webadmin') return el('span', 'Protected, the portal needs it', 'quiet');
   if (acting[d.name]) return el('span', acting[d.name] + '…', 'quiet');
   const acts = el('div', undefined, 'acts');
-  const add = (action, label, cls) => { const b = el('button', label, 'btn' + cls); b.type = 'button'; b.setAttribute('aria-label', label + ' for ' + d.name); b.addEventListener('click', () => askDatabase(d, action)); acts.append(b); };
+  const add = (action, label, cls) => { const b = el('button', label, 'btn' + cls); b.type = 'button'; b.setAttribute('aria-label', label + ' for ' + d.name); b.addEventListener('click', () => action === 'settings' ? openSettings(d.name) : askDatabase(d, action)); acts.append(b); };
+  add('settings', 'Settings', '');
+  if (me.role !== 'admin') return acts;
+  if (d.name === 'webadmin') { acts.append(el('span', 'Protected, the portal needs it', 'quiet')); return acts; }
   if (d.state === 'running') add('stop', 'Stop', ' danger'); else if (d.state !== 'starting') add('start', 'Start', '');
   if (d.maintenance) add('release', 'End maintenance', ''); else add('lock', 'Start maintenance', '');
   return acts;
@@ -48,23 +50,79 @@ const DB_ACTIONS = {
   stop: ['Stop', 'Stopping', () => 'Everyone is disconnected, running queries end without a result, and changes that are not committed are undone. MonetDB waits up to a minute for this, unless your server is set differently, and then forces it.'],
   lock: ['Start maintenance for', 'Changing', (d) => 'From now on only MonetDB\'s administrator can sign in' + (d.state === 'running' ? '. Whoever is connected now stays connected' : ', and the database does not start when someone connects') + '.'],
   release: ['End maintenance for', 'Changing', (d) => 'Everyone can sign in again' + (d.state === 'running' ? '.' : ', and the database starts when someone connects.')]};
-async function askDatabase(d, action) {
-  const [verb, doing, text] = DB_ACTIONS[action], who = $('d-ask-who');
-  $('d-ask-title').textContent = verb + ' ' + d.name + '?'; $('d-ask-text').textContent = text(d); message('d-ask-err', ''); who.textContent = '';
+function askDatabase(d, action) {
+  const [verb, doing, text] = DB_ACTIONS[action];
   $('d-ask-also').hidden = action !== 'stop' || d.maintenance; $('d-lock').checked = false;
-  $('d-yes').textContent = { start: 'Start', stop: 'Stop', lock: 'Start maintenance', release: 'End maintenance' }[action];
-  $('d-yes').onclick = () => { const lock = action === 'stop' && !d.maintenance && $('d-lock').checked; $('d-ask').close(); changeDatabase(d.name, lock ? ['lock', 'stop'] : [action], doing); };
-  $('d-ask').dataset.about = d.name + action; $('d-ask').showModal();
-  if (d.state === 'running' && (action === 'stop' || action === 'lock')) {
-    who.textContent = 'Looking who is connected…'; let line;
-    try {
-      const a = await api('/api/activity?database=' + encodeURIComponent(d.name)), busy = a.queries.filter((q) => !q.finished).length, n = a.sessions.length;
-      const names = [...new Set(a.sessions.map((s) => s.user + (s.application ? ' (' + s.application + ')' : '')))];
-      line = !n ? 'Nobody is connected now.' : (n === 1 ? '1 session is' : n + ' sessions are') + ' connected now: ' + names.slice(0, 6).join(', ') + (names.length > 6 ? ' and others' : '') + '. ' + (busy === 1 ? '1 query is' : (busy || 'No') + ' queries are') + ' running or paused.';
-    } catch (e) { line = 'It is not known who is connected. ' + (e.status ? e.message : ''); }
-    if ($('d-ask').dataset.about === d.name + action) who.textContent = line;
-  }
+  confirmDatabase(d, verb + ' ' + d.name + '?', text(d), [], { start: 'Start', stop: 'Stop', lock: 'Start maintenance', release: 'End maintenance' }[action], action === 'stop' || action === 'lock', () => {
+    const lock = action === 'stop' && !d.maintenance && $('d-lock').checked; changeDatabase(d.name, lock ? ['lock', 'stop'] : [action], doing);
+  });
 }
+// Asks first. With `connected`, it also shows who would notice
+async function confirmDatabase(d, title, text, list, yes, connected, go) {
+  const who = $('d-ask-who'), about = d.name + title; who.textContent = '';
+  $('d-ask-title').textContent = title; $('d-ask-text').textContent = text; $('d-ask-list').replaceChildren(...list.map((t) => el('li', t))); message('d-ask-err', '');
+  $('d-yes').textContent = yes; $('d-yes').onclick = () => { $('d-ask').close(); go(); };
+  $('d-ask').dataset.about = about; $('d-ask').showModal();
+  if (d.state !== 'running' || !connected) return;
+  who.textContent = 'Looking who is connected…'; let line;
+  try {
+    const a = await api('/api/activity?database=' + encodeURIComponent(d.name)), busy = a.queries.filter((q) => !q.finished).length, n = a.sessions.length;
+    const names = [...new Set(a.sessions.map((s) => s.user + (s.application ? ' (' + s.application + ')' : '')))];
+    line = !n ? 'Nobody is connected now.' : (n === 1 ? '1 session is' : n + ' sessions are') + ' connected now: ' + names.slice(0, 6).join(', ') + (names.length > 6 ? ' and others' : '') + '. ' + (busy === 1 ? '1 query is' : (busy || 'No') + ' queries are') + ' running or paused.';
+  } catch (e) { line = 'It is not known who is connected. ' + (e.status ? e.message : ''); }
+  if ($('d-ask').dataset.about === about) who.textContent = line;
+}
+// Settings of one database. show and read translate between MonetDB's value and the field
+const GB = 1024 ** 3, same = (v) => v;
+const SETTINGS = {
+  memmaxsize: ['Memory limit, GB', 'The most memory this database should use. Temporary files on disk are not limited.', (v) => String(+(v / GB).toFixed(2)), (t) => String(Math.round(t * GB)), 0.25],
+  nclients: ['Connections', 'How many can be connected at the same time. The portal uses one.', same, same, 1],
+  nthreads: ['Worker threads', 'More threads make one query faster, but leave less for others. Normally the number of cores.', same, same, 1],
+  ncopyintothreads: ['Threads for COPY INTO', 'For loading CSV files. Normally the same as worker threads.', same, same, 1],
+  idletimeout: ['Idle timeout, seconds', 'Closes a connection that does nothing for this long while its transaction is open. 0 means never.', same, same, 1],
+  readonly: ['Read-only', 'Nobody can change data or tables.', same, same]};
+let settingsOf = null;                                     // {name, was: {setting: own value or null}}
+async function openSettings(name) {
+  message('d-note', ''); message('s-err', ''); let r;
+  try { r = await api('/api/database-settings?database=' + encodeURIComponent(name)); } catch (e) { return message('d-note', e.status ? e.message : 'The portal service is not answering.'); }
+  if (!me) return;
+  const can = me.role === 'admin' && name !== 'webadmin', all = Object.fromEntries(r.settings.map((x) => [x.name, x])), shown = (key, v) => v == null ? '' : SETTINGS[key][2](v);
+  settingsOf = { name, was: {}, limits: r.limits };
+  $('s-title').textContent = 'Settings of ' + name; $('s-save').hidden = !can;
+  $('s-hint').textContent = can ? 'Leave a field empty for MonetDB\'s default. MonetDB takes new settings only while the database is stopped, so saving restarts it if it runs.' : name === 'webadmin' ? 'The portal needs this database, so its settings cannot be changed here.' : 'Only an Admin can change these.';
+  $('s-fields').replaceChildren(...Object.keys(SETTINGS).filter((key) => all[key]).map((key) => {
+    const [label, hint, , , step] = SETTINGS[key], x = all[key], own = x.own ? x.value : null, limit = r.limits[key], box = el('label', label); settingsOf.was[key] = own;
+    let f;
+    if (limit) { f = el('input'); f.type = 'number'; f.step = 'any'; if (step === 1) f.step = 1; f.min = shown(key, limit[0]); f.max = key === 'memmaxsize' ? Math.floor(limit[1] / GB * 100) / 100 : limit[1]; f.placeholder = 'Default' + (!x.own && x.value ? ': ' + shown(key, x.value) : ''); f.value = shown(key, own); }
+    else { f = el('select'); [['', 'Default' + (!x.own && x.value ? ': ' + x.value : '')], ['yes', 'Yes'], ['no', 'No']].forEach(([v, t]) => { const o = el('option', t); o.value = v; f.append(o); }); f.value = own || ''; }
+    f.id = 's-' + key; f.disabled = !can; f.dataset.first = f.value; box.append(f, el('span', hint + (limit ? ' From ' + f.min + ' to ' + f.max + '.' : ''), 'hint')); return box;
+  }));
+  $('s-other').replaceChildren(...r.settings.filter((x) => !SETTINGS[x.name]).map((x) => { const tr = el('tr'); tr.append(el('td', x.name), el('td', x.value == null ? 'Not set' : x.value), el('td', x.own ? 'This database' : 'All databases, default')); return tr; }));
+  $('s-form').hidden = false; $('s-title').focus();
+}
+$('s-close').addEventListener('click', () => { $('s-form').hidden = true; settingsOf = null; });
+$('s-form').addEventListener('submit', (e) => {
+  e.preventDefault(); message('s-err', ''); message('d-note', ''); if (!settingsOf) return;
+  const { name, was } = settingsOf, d = (nowData.databases || []).find((x) => x.name === name), fresh = {}, old = {}, list = [];
+  if (!d) return message('s-err', 'The state of this database is not known now.');
+  for (const key of Object.keys(was)) {
+    const f = $('s-' + key); if (f.value === f.dataset.first) continue;
+    const words = (v) => v == null || v === '' ? 'default' : v;
+    old[key] = was[key]; fresh[key] = f.value === '' ? null : SETTINGS[key][3](f.value); list.push(SETTINGS[key][0] + ': from ' + words(f.dataset.first) + ' to ' + words(f.value));
+  }
+  if (!list.length) return message('s-err', 'Nothing has changed.');
+  const runs = d.state === 'running'; $('d-ask-also').hidden = true;
+  confirmDatabase(d, 'Change the settings of ' + name + '?', runs ? 'The database restarts. Everyone is disconnected, running queries end without a result, and changes that are not committed are undone. If it does not start with the new settings, the old ones are put back.' : 'The database is not running. The settings are used from its next start.', list, runs ? 'Save and restart' : 'Save', runs, async () => {
+    const redraw = () => { if (nowData && me) drawNow(nowData); }; let problem = '';
+    acting[name] = runs ? 'Restarting' : 'Changing'; $('s-save').disabled = true; redraw();
+    try { const now = await api('/api/database-settings', 'PUT', { database: name, new: fresh, was: old, restart: runs }); if (nowData && nowData.databases) nowData.databases.forEach((x) => { if (x.name === name) Object.assign(x, now); }); }
+    catch (err) { problem = err.status ? err.message : 'The portal service is not answering. Look at the state in a moment.'; }
+    delete acting[name]; $('s-save').disabled = false; if (!me) return;
+    redraw(); refresh();
+    if (settingsOf && settingsOf.name === name && !problem) await openSettings(name);
+    message(problem && settingsOf ? 's-err' : 'd-note', problem || 'The settings of ' + name + ' are saved' + (runs ? ', and it has restarted.' : '.'));
+  });
+});
 async function changeDatabase(name, steps, doing) {
   const redraw = () => { if (nowData && me) drawNow(nowData); };
   message('d-note', ''); acting[name] = doing; redraw(); let now, problem = '';
@@ -103,7 +161,7 @@ function drawNow(n) {
   attention(n);
   $('db-count').textContent = n.databases ? dbs.filter((d) => d.state === 'running').length + ' of ' + dbs.length + ' running' : 'Their status is unknown.';
   rows($('db-short'), dbs, (d) => [state(d), d.uptime || 'None', pct(d.cpu_pct), size(d.resident)]);
-  rows($('db-long'), dbs, (d) => [state(d), d.last_start || 'Never', String(d.starts), String(d.crashes), d.pid ? String(d.pid) : 'None', d.threads ? String(d.threads) : 'None', size(d.resident), size(d.mapped), ...(me.role === 'admin' ? [databaseActions(d)] : [])]);
+  rows($('db-long'), dbs, (d) => [state(d), d.last_start || 'Never', String(d.starts), String(d.crashes), d.pid ? String(d.pid) : 'None', d.threads ? String(d.threads) : 'None', size(d.resident), size(d.mapped), databaseActions(d)]);
 }
 
 function chart(name, col, top, topLabel, fmt, data, total) {
@@ -231,7 +289,7 @@ async function refresh() {
 }
 function openPage() {
   const p = page(); $('secret').hidden = true; $('secret').replaceChildren();
-  ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', '');
+  ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null;
   ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
   if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
   else if (p !== 'password') refresh();
@@ -419,7 +477,7 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', refused: 'Refused' };
 let auditLast = null;
 async function drawAudit(fresh) {
   let list; try { list = await api('/api/audit?search=' + encodeURIComponent($('audit-q').value) + (fresh || !auditLast ? '' : '&before=' + auditLast)); } catch (e) { return message('audit-err', e.message); }

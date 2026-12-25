@@ -2,7 +2,7 @@
 
 A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases: queries, sessions, system resources, storage, backups and settings.
 
-**Status: early development.** People can sign in from any browser on your network and look at the server and its databases. The portal cannot read or change the data in your tables, see [the safety net](docs/architecture.md#the-safety-net). Managing databases comes next.
+**Status: early development.** People can sign in from any browser on your network and look at the server and its databases. The portal cannot read or change the data in your tables, see [the safety net](docs/architecture.md#the-safety-net). Creating and deleting databases comes next.
 
 ![Overview screen with sample data](docs/images/portal-overview.png)
 
@@ -12,7 +12,7 @@ A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases:
 - **Alerts:** long queries, little disk space, a disk that fills up quickly, full memory and crashed databases. An Admin sets the limits
 - **Sessions and Queries:** what runs and who is connected. Admins can pause, resume and stop a query
 - **Query History:** ended queries with their session, client and error message, and how many queries, sessions and failures there were over time, all with the same filters. An Admin turns it on and chooses how long to keep it, 90 days by default
-- **Databases:** state, starts, crashes and memory of each database. Admins can start and stop a database, and turn maintenance mode on and off
+- **Databases:** state, starts, crashes and memory of each database. Admins can start and stop a database, turn maintenance mode on and off, and change its settings, such as the memory limit
 
 - **Sign-in with two roles:** Admin (DBA) can look and act, Viewer (DevOps) can only look
 - **Users, audit log and settings,** for Admins

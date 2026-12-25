@@ -89,9 +89,12 @@ class Helper(unittest.TestCase):
     def test_the_list_of_actions_and_statements_is_exactly_this(self):
         """If this fails, someone gave the helper more power. That needs a decision, not a changed test."""
         self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off",
-                                          "database_start", "database_stop", "database_lock", "database_release"})
-        self.assertEqual([command for command, _ in h.DATABASE_COMMANDS.values()],
-                         [["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"]])
+                                          "database_start", "database_stop", "database_lock", "database_release",
+                                          "settings", "change_settings"})
+        self.assertEqual(list(h.MONETDB.values()), [["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"],
+                                                    ["monetdb", "set"], ["monetdb", "inherit"], ["monetdb", "get", "all"]])
+        self.assertEqual(set(h.DATABASE_ACTIONS), {"start", "stop", "lock", "release"})
+        self.assertEqual(set(h.SETTINGS), {"memmaxsize", "nclients", "nthreads", "ncopyintothreads", "idletimeout", "readonly"})
         self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items()},
                          {"role": "SET", "plan": "SET", "recent": "SELECT", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
                           "log_on": "CALL", "log_off": "CALL", "log_empty": "CALL", "log_texts": "SELECT", "log_calls": "SELECT"})
@@ -111,7 +114,7 @@ class Helper(unittest.TestCase):
             code = f.read()
         self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ["SQL[key]", "SQL[key]"])
         self.assertEqual(re.findall(r"subprocess\.\w+\((\w+)", code), ["LOG_COMMAND", "STATUS_COMMAND"])
-        self.assertEqual(re.findall(r"subprocess\.\w+\((\[.*?\])", code), ["[*command, name]"])
+        self.assertEqual(re.findall(r"subprocess\.\w+\((\[.*?\])", code), ["[*MONETDB[action]"])
         self.assertEqual(h.LOG_COMMAND[:3], ["monetdbd", "get", "logfile"])
 
     def test_sql_from_the_portal_is_never_run(self):
@@ -318,7 +321,7 @@ class Helper(unittest.TestCase):
     def test_a_database_that_may_not_be_changed(self):
         for name, code in (("webadmin", "protected"), ("none", "unknown"), ("-a", "unknown"), ("*", "unknown"), ("sales old", "unknown"), (None, "unknown"), (["sales"], "unknown")):
             with mock.patch.object(h.subprocess, "run", side_effect=AssertionError("ran")):
-                for action in h.DATABASE_COMMANDS:
+                for action in h.DATABASE_ACTIONS:
                     self.assertEqual(self.ask(do="database_" + action, database=name)["code"], code, (action, name))
         r, ran = self.change("stop", name="-a")
         self.assertEqual((r["code"], ran), ("unknown", []))
@@ -347,6 +350,101 @@ class Helper(unittest.TestCase):
             fresh.run("sales", ("queue",))
         self.assertEqual(self.ask(do="history", database="sales", minimum_ms=0)["code"], "stopped")
         self.assertEqual(fresh._connect.call_count, connections)
+
+    def monetdb(self, state="running", locked=False, own=None, fails=lambda command: None):
+        """Imitates `monetdb` for one database with settings. Returns its state and the commands that were run."""
+        now, ran = {"state": state, "locked": locked, "own": dict(own or {})}, []
+
+        def run(command, **_):
+            ran.append(" ".join(command[1:]))
+            action, problem = command[1], fails(ran)
+            if action in ("set", "inherit") and now["state"] == "running":
+                problem = "cannot set property on running database"
+            if problem:
+                if isinstance(problem, Exception):
+                    raise problem
+                return mock.Mock(returncode=1, stdout="", stderr=problem)
+            out = ""
+            if action == "get":
+                rows = [("name", "-", "sales"), ("dbextra", "default", "<unset>")] + [
+                    (k, "local" if k in now["own"] else "default", now["own"].get(k, "<unset>")) for k in h.SETTINGS]
+                out = "     name          prop     source           value\n" + "".join(f"sales            {a}  {b}    {c}\n" for a, b, c in rows)
+            elif action == "set":
+                key, value = command[2].split("=")
+                now["own"][key] = value
+            elif action == "inherit":
+                now["own"].pop(command[2], None)
+            else:
+                now.update({"start": {"state": "running"}, "stop": {"state": "stopped"}, "lock": {"locked": True}, "release": {"locked": False}}[action])
+            return mock.Mock(returncode=0, stdout=out, stderr="")
+        h.databases.status = lambda: (f"sales:\n  state: {now['state']}\n  locked: {'yes' if now['locked'] else 'no'}\n"
+                                      "webadmin:\n  state: running\n  locked: no\n")
+        patch = mock.patch.object(h.subprocess, "run", run)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return now, ran
+
+    def set(self, new, was, **more):
+        return self.ask(**{"do": "change_settings", "database": "sales", "new": new, "was": was, "restart": True, **more})
+
+    def test_reading_settings(self):
+        self.monetdb(own={"nclients": "64"})
+        r = self.ask(do="settings", database="sales")
+        found = {s["name"]: (s["own"], s["value"]) for s in r["settings"]}
+        self.assertEqual((found["nclients"], found["dbextra"], "name" in found), ((True, "64"), (False, None), False))
+        self.assertEqual(set(r["limits"]), set(h.SETTINGS))
+        self.assertEqual(self.ask(do="settings", database="*")["code"], "unknown")
+
+    def test_changing_settings(self):
+        now, ran = self.monetdb(own={"nclients": "64", "nthreads": "2"})
+        r = self.set({"nclients": "80", "nthreads": None}, {"nclients": "64", "nthreads": "2"})
+        self.assertEqual((r["ok"], r["state"], r["maintenance"], now["own"]), (True, "running", False, {"nclients": "80"}))
+        self.assertEqual(ran, ["get all sales", "lock sales", "stop sales", "set nclients=80 sales", "inherit nthreads sales", "start sales", "release sales"])
+        # What was stopped or in maintenance mode stays so
+        now, ran = self.monetdb(state="stopped", locked=True)
+        self.assertTrue(self.set({"readonly": "yes"}, {"readonly": None}, restart=False)["maintenance"])
+        self.assertEqual((ran, now["state"]), (["get all sales", "set readonly=yes sales"], "stopped"))
+
+    def test_settings_that_are_refused(self):
+        now, ran = self.monetdb(own={"nclients": "64"})
+        for new in ({"nclients": "9"}, {"nclients": "2001"}, {"nclients": 80}, {"nclients": "80 webadmin"}, {"nclients": "-1"}, {"nclients": "٨٠"}, {"nclients": "80\n"},
+                    {"nclients": ""}, {"readonly": "maybe"}, {"embedpy3": "yes"}, {"dbextra": "/tmp"}, {"name": "x"}, {"loadmodules": None}, {"nclients": ["80"]},
+                    {"memmaxsize": str(h.MEMORY + 1)}, {"memmaxsize": "1024"}, {}, None, ["nclients"]):
+            self.assertEqual(self.set(new, dict.fromkeys(new or {}))["code"], "invalid", new)
+        self.assertEqual(self.set({"nclients": "80"}, {})["code"], "invalid")
+        self.assertEqual(ran, [])
+        self.assertEqual(self.set({"nclients": "80"}, {"nclients": "50"})["code"], "gone")
+        for restart in (False, None, "yes"):
+            self.assertEqual(self.set({"nclients": "80"}, {"nclients": "64"}, restart=restart)["code"], "running")
+        self.assertEqual(self.set({"nclients": "80"}, {"nclients": "64"}, database="webadmin")["code"], "protected")
+        self.assertEqual((set(ran), now["own"]), ({"get all sales"}, {"nclients": "64"}))
+        self.assertFalse(h.databases.busy)
+
+    def test_old_settings_come_back(self):
+        """The database does not start with the new settings: put the old ones back and start again."""
+        now, ran = self.monetdb(own={"nthreads": "2"}, fails=lambda ran: "it crashed" if ran.count("start sales") == 1 and ran[-1] == "start sales" else None)
+        r = self.set({"nclients": "80", "nthreads": "3"}, {"nclients": None, "nthreads": "2"})
+        self.assertEqual((r["code"], "it crashed" in r["error"], "old settings are back" in r["error"]), ("failed", True, True))
+        self.assertEqual(now, {"state": "running", "locked": False, "own": {"nthreads": "2"}})
+        # It does not stop: nothing has changed, and maintenance mode ends
+        now, ran = self.monetdb(fails=lambda ran: h.subprocess.TimeoutExpired("monetdb", 1) if ran[-1] == "stop sales" else None)
+        self.assertEqual(self.set({"nclients": "80"}, {"nclients": None})["code"], "slow")
+        self.assertEqual(now, {"state": "running", "locked": False, "own": {}})
+        self.assertFalse(h.databases.busy)
+
+    def test_no_new_connection_every_second_after_a_problem(self):
+        NOW.clear()
+        self.new()
+        known, fresh = h.databases.logs["sales"], h.databases
+        fresh.connections.clear()
+        known.read_at = -100
+        fresh._connect = mock.Mock(side_effect=h.Refused("maintenance", "x"))
+        with mock.patch.object(h.time, "sleep", side_effect=[None] * 5 + [KeyboardInterrupt]), self.assertRaises(KeyboardInterrupt):
+            fresh.keep_reading()
+        self.assertEqual(fresh._connect.call_count, 1)
+        self.monetdb(locked=True)
+        self.assertTrue(self.ask(do="database_release", database="sales")["ok"])
+        self.assertEqual(known.again_at, 0)
 
     def test_addresses(self):
         self.assertEqual([h.address(x) for x in ("[127.0.0.1]:41640", "[::ffff:192.0.2.7]:5", "[2001:db8::1]:9", "<UNIX SOCKET>", None, "")],
