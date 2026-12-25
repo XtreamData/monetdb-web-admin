@@ -297,7 +297,7 @@ async function searchHistory(fresh) {
   const [d, m] = await Promise.all([list, fresh ? api('/api/query-history/numbers?' + new URLSearchParams(chosen)) : null]);
   if (turn !== searches || !me) return;                    // a newer search is on its way
   const old = [...$('h-rows').children];
-  fill('h-rows', d.queries, 10, 'No queries found. A query appears here within a minute or two after it has ended.', (r) => [new Date(r.started).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' }), r.database, r.session ?? 'Unknown', r.user, resultOf(r), r.run_us == null ? 'Unknown' : r.outcome && r.run_us < 1e6 ? 'About a second or less' : took(r.run_us + r.ship_us), pct(r.cpu), pct(r.io), r.tuples == null ? 'None' : r.tuples.toLocaleString(), queryText(r.query)]);
+  fill('h-rows', d.queries, 10, 'No queries found. A query appears here within a minute or two after it has ended.', (r) => [r.session ?? 'Unknown', new Date(r.started).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' }), r.database, r.user, resultOf(r), r.run_us == null ? 'Unknown' : r.outcome && r.run_us < 1e6 ? 'About a second or less' : took(r.run_us + r.ship_us), pct(r.cpu), pct(r.io), r.tuples == null ? 'None' : r.tuples.toLocaleString(), queryText(r.query)]);
   if (!fresh) $('h-rows').prepend(...old);
   found += d.queries.length; $('h-more').hidden = !d.more;
   if (m) $('h-charts').replaceChildren(
