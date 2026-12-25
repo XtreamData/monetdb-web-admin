@@ -43,7 +43,26 @@ def run(name, sql):
         errors[name] = str(e).strip()
 
 
+def log_facts():
+    """What MonetDB's log really holds. Texts are shown only for the helper's own queries."""
+    texts, calls = db.run(DATABASE, ("log_texts",), ("log_calls",))
+    cur = db.connections[DATABASE].cursor()
+    counted = []
+    for table in ("querylog_catalog", "querylog_calls"):
+        cur.execute(f"SELECT count(*) FROM sys.{table}")
+        counted.append(cur.fetchone()[0])
+    mine = [(r[0], str(r[2]), (r[3] or "")[:70]) for r in texts if r[1] == "webadmin_helper"]
+    return [f"texts: {len(texts)} read, {counted[0]} counted, {len({r[0] for r in texts})} different numbers",
+            f"times: {len(calls)} read, {counted[1]} counted",
+            f"first and last text: {[(r[0], r[1], str(r[2])) for r in texts[:1] + texts[-1:]]}",
+            f"first and last time: {[(r[0], str(r[1])) for r in calls[:1] + calls[-1:]]}",
+            f"last own texts: {mine[-6:]}",
+            f"test queries: {[(r[0], r[1], r[3]) for r in texts if 'live_' in (r[3] or '') and 'querylog' not in r[3]]}"]
+
+
+facts = []
 try:
+    facts += ["Before:"] + log_facts()
     db.read_log(DATABASE).take(0)
     run("good", GOOD)
     run("fails", FAILS)
@@ -57,7 +76,14 @@ try:
         slow.join(0.5)
     db.read_log(DATABASE)
     time.sleep(1)
-    found = [q for q in db.read_log(DATABASE).take(0) if "live_" in q["query"]]
+    known = db.read_log(DATABASE)
+    found = [q for q in known.take(0) if "live_" in q["query"]]
+    listed = [(q["tag"], q["session"], q["status"], str(q["started"]), str(q["finished"])) for q in db.queue(DATABASE)
+              if "live_" in (q["query"] or "")]
+    facts += ["After:"] + log_facts() + [
+        f"test queries in the list of recent queries: {listed}",
+        f"kept by the helper: {len(known.texts)} texts, {known.seen} times, highest number {max(known.texts, default=None)}",
+        f"handed over: {[(q['id'], q['outcome'], q['query'][:60]) for q in found]}"]
 finally:
     db.run(DATABASE, ("log_off",))            # the running helper turns it on again if it needs it
     other.close()
@@ -65,5 +91,5 @@ got = {name: [(q["outcome"], q["session"] is not None, q["login"] is not None) f
        for name, sql in (("good", GOOD), ("fails", FAILS), ("stopped", STOPPED))}
 want = {"good": [(None, True, True)], "fails": [("failed", True, True)], "stopped": [("stopped", True, True)]}
 if got != want:
-    sys.exit(f"The helper does not see what it should.\n  expected {want}\n  found    {got}\n  messages {errors}")
+    sys.exit(f"The helper does not see what it should.\n  expected {want}\n  found    {got}\n  messages {errors}\n  " + "\n  ".join(facts))
 print("The helper sees sessions, failed queries and stopped queries.")
