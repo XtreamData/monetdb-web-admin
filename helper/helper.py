@@ -161,14 +161,18 @@ class Databases:
         known = self.logs.setdefault(name, QueryLog())
         # Everything is logged and the portal's limit is applied later: otherwise a failed query looks like a fast one.
         # Switched on every time, because MonetDB forgets it when the database restarts.
-        _, queue, sessions, texts, calls = self.run(
-            name, ("log_on", 0), ("queue",), ("sessions",), ("log_texts",), ("log_calls",))
+        # The order matters. A query that has ended in the queue has its times already, and one with times has its text.
+        _, queue, sessions, calls, texts = self.run(
+            name, ("log_on", 0), ("queue",), ("sessions",), ("log_calls",), ("log_texts",))
         if known.connection is not self.connections[name]:       # perhaps restarted, and then its numbers start again
-            known.start_again(self.connections[name])
+            known.start_again(self.connections[name], queue)
         known.add(queue, sessions, texts, calls)
         if max(len(texts), len(calls)) >= EMPTY_AT:
-            _, queue = self.run(name, ("log_empty",), ("queue",))
-            known.emptied(queue)
+            # Read once more just before emptying, so that hardly anything can end in between
+            queue, sessions, calls, texts, _, after = self.run(
+                name, ("queue",), ("sessions",), ("log_calls",), ("log_texts",), ("log_empty",), ("queue",))
+            known.add(queue, sessions, texts, calls)
+            known.emptied(after)
         known.read_at = time.monotonic()
         return known
 
@@ -200,15 +204,17 @@ class QueryLog:
     def __init__(self):
         self.ready = collections.deque(maxlen=MOST_READY)
         self.asked_at = self.read_at = time.monotonic()
-        self.start_again(None)
+        self.start_again(None, [])
 
-    def start_again(self, connection):
+    def start_again(self, connection, queue):
         self.connection, self.seen = connection, 0
         self.texts = {}                       # by query number
         self.where = {}                       # query number: (session, when it signed in)
         self.logins = {}                      # session: when it signed in
         self.active = {}                      # query number: its last row in the queue
-        self.done = set()                     # numbers of queries whose end is known
+        # Numbers of queries whose end is known. What ended before now may have run while the log left out fast
+        # queries, or was off. Then missing times do not mean that it failed.
+        self.done = {row[0] for row in queue if row[6] is not None}
         self.waiting = []                     # ended well, but not seen in the queue yet
 
     def add(self, queue, sessions, texts, calls):

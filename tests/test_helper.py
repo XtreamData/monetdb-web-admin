@@ -195,9 +195,33 @@ class Helper(unittest.TestCase):
             self.new()
         self.assertEqual(self.ends(), [])
 
+    def test_history_does_not_judge_what_ended_before_it_started(self):
+        TEXTS.extend([text(1), text(2)])      # 1 was too fast for the limit of an earlier version
+        CALLS.append(call(2))
+        NOW[:] = [queued(1, "finished", finished=T), queued(2, "finished", finished=T)]
+        self.assertEqual(self.ends(), [(2, None)])
+        self.assertEqual(self.ends(), [])
+
+    def test_history_keeps_a_query_that_runs_while_the_log_is_read(self):
+        """Whatever the moment between two steps, a short query must arrive, once and as finished."""
+        self.new()
+        execute = FakeCursor.execute
+        for i, step in enumerate(("queue", "sessions", "log_calls", "log_texts"), 100):
+            def runs_meanwhile(cursor, sql, args=None, i=i, step=step):
+                if sql == h.SQL[step] and i not in [q[0] for q in NOW]:
+                    TEXTS.append(text(i))
+                    CALLS.append(call(i))
+                    NOW.append(queued(i, "finished", finished=T))
+                execute(cursor, sql, args)
+            with mock.patch.object(FakeCursor, "execute", runs_meanwhile):
+                found = self.ends()
+            self.assertEqual(found + self.ends() + self.ends(), [(i, None)], step)
+
     def test_history_starts_again_after_a_restart(self):
-        NOW[:] = [queued(1, "finished", finished=T)]
+        NOW[:] = [queued(1)]
         TEXTS.append(text(1))
+        self.assertEqual(self.ends(), [])
+        NOW[:] = [queued(1, "finished", finished=T)]
         self.assertEqual(self.ends(), [(1, "failed")])
         conn = mock.Mock()
         conn.cursor = lambda: FakeCursor(self.ran)

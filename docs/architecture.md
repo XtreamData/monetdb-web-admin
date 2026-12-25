@@ -51,6 +51,7 @@ What it does not cover:
 - Every 5 seconds the helper reads MonetDB's query log and its list of recent queries. Once a minute the portal stores the new queries in `webadmin`. The helper turns the log on again every time, because MonetDB forgets it when a database restarts.
 - **Session:** the log does not hold it, but the list of recent queries does, under the same query number. That list is short, so on a very busy database the session of some fast queries is unknown. MonetDB uses session numbers again, so the portal counts a session number and its sign-in time together.
 - **Failed or stopped:** MonetDB notes the text of a query when it starts, and its times only when it ends well. A query that has ended, with a text but without times, was stopped if MonetDB marked it so, and has failed otherwise. Its duration is rounded to seconds.
+- **After a start of the helper:** queries that had ended just before are not judged, because the log may have been off or left out fast queries. A failed query of that moment can be missing.
 - **Not counted as failed:** queries MonetDB refuses before they start, such as a typing mistake or a missing table. It keeps no record of them.
 - The helper empties MonetDB's log after 2,000 rows, because it grows without limit. If you use this log yourself, leave history off for that database.
 - Queries that finish while the log is emptied, or just before a database stops, can be missing. At most 5,000 a minute are kept per database: first what failed or was stopped, then the slowest.
