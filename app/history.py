@@ -53,7 +53,7 @@ class QueryHistory:
             return
         skipped = max(0, len(found) - MOST_PER_MINUTE)
         if skipped:                           # keep what went wrong, and the slowest
-            found = sorted(found, key=lambda q: (bool(q["outcome"]), (q["run_us"] or 0) + q["ship_us"]), reverse=True)[:MOST_PER_MINUTE]
+            found = sorted(found, key=lambda q: (q["outcome"] in ("failed", "stopped"), (q["run_us"] or 0) + q["ship_us"]), reverse=True)[:MOST_PER_MINUTE]
         self.waiting.extend((name, q) for q in found)
         self.state[name] = {"read_at": c.utcnow(), "error": None, "reason": None, "skipped": skipped,
                             "messages": answer["messages"]}
@@ -65,7 +65,8 @@ class QueryHistory:
             return dt.datetime.fromisoformat(text.rstrip("Z")) if text else None
         rows = [(ids[name], q["id"], q["user"], moment(q["started"]), moment(q["stopped"]), q["query"], q["pipe"],
                  q["optimize_us"], q["run_us"], q["ship_us"], q["tuples"], q["cpu"], q["io"], q["outcome"],
-                 q["session"], moment(q["login"]), q["error"])
+                 q["session"], moment(q["login"]), q["error"],
+                 *(q[k][:255] if q[k] else None for k in ("address", "host", "application")))
                 for name, q in batch if name in ids]
         if batch and not ids:
             return                            # the portal's database has not been reached yet

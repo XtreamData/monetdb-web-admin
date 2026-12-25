@@ -196,15 +196,22 @@ def add_queries(rows):
             return
         cur.executemany("INSERT INTO webadmin.query_history (database_id, query_id, query_owner, started_at, stopped_at,"
                         " query_text, optimizer_pipe, optimize_usec, run_usec, ship_usec, result_tuples, cpu_pct, io_wait_pct,"
-                        " outcome, session_id, session_login, error_message)"
-                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+                        " outcome, session_id, session_login, error_message,"
+                        " client_address, client_host, client_application)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
 
 
 TOOK = "coalesce(q.run_usec, 0) + coalesce(q.ship_usec, 0)"
 FROM_HISTORY = " FROM webadmin.query_history q JOIN webadmin.monitored_databases d ON d.database_id = q.database_id"
 
 
-def query_filter(database=None, user=None, session=None, search=None, outcome=None, since=None, until=None, minimum_ms=0):
+def contains(text):
+    """For LIKE ... ESCAPE '|', without regard to capitals."""
+    return "%" + text.lower().replace("|", "||").replace("%", "|%").replace("_", "|_") + "%"
+
+
+def query_filter(database=None, user=None, session=None, search=None, outcome=None, since=None, until=None, minimum_ms=0,
+                 address=None, host=None, application=None):
     where, args = ["q.started_at IS NOT NULL"], []
     for test, value in (("d.database_name = %s", database), ("q.query_owner = %s", user), ("q.session_id = %s", session),
                         ("q.started_at >= %s", since), ("q.started_at < %s", until), (TOOK + " >= %s", minimum_ms * 1000 or None)):
@@ -213,7 +220,11 @@ def query_filter(database=None, user=None, session=None, search=None, outcome=No
             args.append(value)
     if search:
         where.append("(lower(q.query_text) LIKE %s ESCAPE '|' OR lower(q.error_message) LIKE %s ESCAPE '|')")
-        args += ["%" + search.lower().replace("|", "||").replace("%", "|%").replace("_", "|_") + "%"] * 2
+        args += [contains(search)] * 2
+    for column, value in (("client_address", address), ("client_host", host), ("client_application", application)):
+        if value:
+            where.append(f"lower(q.{column}) LIKE %s ESCAPE '|'")
+            args.append(contains(value))
     if outcome == "finished":
         where.append("q.outcome IS NULL")
     elif outcome:
@@ -227,9 +238,11 @@ def find_queries(slowest=False, offset=0, limit=50, **chosen):
     order = TOOK + " DESC, q.started_at DESC" if slowest else "q.started_at DESC, q.query_id DESC"
     with transaction() as cur:
         cur.execute("SELECT d.database_name, q.session_id, q.query_owner, q.started_at, q.query_text, q.optimize_usec, q.run_usec,"
-                    " q.ship_usec, q.result_tuples, q.cpu_pct, q.io_wait_pct, q.outcome, q.error_message" + FROM_HISTORY + where
+                    " q.ship_usec, q.result_tuples, q.cpu_pct, q.io_wait_pct, q.outcome, q.error_message,"
+                    " q.client_address, q.client_host, q.client_application" + FROM_HISTORY + where
                     + f" ORDER BY {order} LIMIT {int(limit)} OFFSET {int(offset)}", tuple(args))
-        keys = ("database", "session", "user", "started", "query", "optimize_us", "run_us", "ship_us", "tuples", "cpu", "io", "outcome", "error")
+        keys = ("database", "session", "user", "started", "query", "optimize_us", "run_us", "ship_us", "tuples", "cpu", "io", "outcome", "error",
+                "address", "host", "application")
         return [dict(zip(keys, r)) for r in cur.fetchall()]
 
 

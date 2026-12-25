@@ -1,4 +1,4 @@
-"""Checks against a real MonetDB that the helper sees which session ran a query, and whether it failed or was stopped.
+"""Checks against a real MonetDB that the helper sees who ran a query, from where, and whether it failed or was stopped.
 
 Uses testdb only, and reads and changes no tables. scripts/deploy.sh runs it as the helper's own account.
 """
@@ -15,6 +15,7 @@ import helper as h  # noqa: E402
 DATABASE = "testdb"
 GOOD = 'SELECT count(*) AS live_good FROM sys.generate_series(cast(0 AS bigint), cast(1000 AS bigint))'
 FAILS = 'SELECT sum(100 / ("value" - 5)) AS live_fails FROM sys.generate_series(cast(0 AS bigint), cast(10 AS bigint))'
+NOT_LOGGED = "CREATE LOCAL TEMPORARY TABLE live_ended (live_ended INT)"               # exists in this session only
 x = 'cast("value" AS double)'
 for step in range(60):
     x = f"sin({x})" if step % 2 else f"cos({x})"
@@ -30,6 +31,7 @@ except h.Refused as e:
     print("Monitoring is not set up for testdb, so the helper is not tried.")
     sys.exit()
 other = db._connect(DATABASE)
+other.cursor().execute("SET optimizer = 'default_pipe'")        # so that the queries of this test are logged
 h.LOGIN = "nobody"                            # otherwise the helper leaves out its own queries
 errors = {}
 
@@ -38,7 +40,8 @@ def run(name, sql):
     try:
         cur = other.cursor()
         cur.execute(sql)
-        cur.fetchall()
+        if cur.description:
+            cur.fetchall()
     except pymonetdb.Error as e:
         errors[name] = str(e).strip()
 
@@ -63,9 +66,12 @@ def log_facts():
 facts = []
 try:
     facts += ["Before:"] + log_facts()
-    db.read_log(DATABASE).take(0)
+    known = db.read_log(DATABASE)
+    known.take(0)
+    logged = {number for number, text in known.texts.items() if text[0] == "webadmin_helper"}
     time.sleep(3)                             # errors of the test before this one are then too old to be mixed up
     run("good", GOOD)
+    run("ended", NOT_LOGGED)
     run("fails", FAILS)
     slow = threading.Thread(target=run, args=("stopped", STOPPED))
     slow.start()
@@ -73,7 +79,7 @@ try:
         for q in db.queue(DATABASE):
             if q["status"] == "running" and "live_stopped" in (q["query"] or "") and "sys.queue" not in q["query"]:
                 db.run(DATABASE, ("stop", q["tag"], q["user"]))
-        db.read_log(DATABASE)
+        db.look(DATABASE, known)
         slow.join(0.5)
     db.read_log(DATABASE)
     time.sleep(1)
@@ -84,16 +90,21 @@ try:
     facts += ["After:"] + log_facts() + [
         f"test queries in the list of recent queries: {listed}",
         f"kept by the helper: {len(known.texts)} texts, {known.seen} times, highest number {max(known.texts, default=None)}",
-        f"handed over: {[(q['id'], q['outcome'], q['session'], q['login'], q['query'][:60]) for q in found]}"]
+        f"handed over: {[(q['id'], q['outcome'], q['session'], q['login'], q['address'], q['host'], q['application'], q['query'][:60]) for q in found]}"]
 finally:
     db.run(DATABASE, ("log_off",))            # the running helper turns it on again if it needs it
     other.close()
 # MonetDB keeps query texts in lower case, so look for the name in the text
-got = {name: [(q["outcome"], q["session"] is not None, q["login"] is not None) for q in found if f"as live_{name} " in q["query"].lower()]
-       for name in ("good", "fails", "stopped")}
-want = {"good": [(None, True, True)], "fails": [("failed", True, True)], "stopped": [("stopped", True, True)]}
+got = {name: [(q["outcome"], *(q[k] is not None for k in ("session", "login", "address", "host"))) for q in found
+              if f" live_{name} " in q["query"].lower()] for name in ("good", "ended", "fails", "stopped")}
+want = {name: [(outcome, True, True, True, True)] for name, outcome in
+        (("good", None), ("ended", "ended"), ("fails", "failed"), ("stopped", "stopped"))}
 if got != want:
     sys.exit(f"The helper does not see what it should.\n  expected {want}\n  found    {got}\n  messages {errors}\n  " + "\n  ".join(facts))
+# Only this statement: a helper of an earlier version may be running now, and its queries are still logged
+own = [text[2][:80] for number, text in known.texts.items() if number not in logged and "left join sys.sessions as s" in text[2].lower()]
+if own:
+    sys.exit(f"MonetDB still logs the helper's own queries: {own}")
 if not known.messages:
     print(f"The helper cannot read MonetDB's server log, so error messages will be missing: {h.error_log.problem}")
 elif not any(q["outcome"] == "failed" and q["error"] == "division by zero." for q in found):
@@ -101,4 +112,4 @@ elif not any(q["outcome"] == "failed" and q["error"] == "division by zero." for 
              f"found    {[(q['outcome'], q['error']) for q in found]}\n  in log   {h.error_log.read(DATABASE)[-5:]}")
 else:
     print("The helper finds the message of a failed query.")
-print("The helper sees sessions, failed queries and stopped queries.")
+print("The helper sees sessions and their clients, failed and stopped queries, and statements that MonetDB does not log.")

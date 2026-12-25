@@ -517,10 +517,11 @@ def moment(text, name):
 
 
 def chosen_queries(database: str = "", user: str = "", session: int | None = None, search: str = "", outcome: str = "",
-                   hours: int = 24, start: str = "", end: str = "", minimum_ms: int = 0):
+                   hours: int = 24, start: str = "", end: str = "", minimum_ms: int = 0,
+                   address: str = "", host: str = "", application: str = ""):
     """The filters of the query history. The list and the numbers above it use the same ones."""
     if not (0 <= hours <= 87600 and 0 <= minimum_ms <= 86400000 and (session is None or 0 <= session < 2 ** 31)
-            and outcome in ("", "finished", "stopped", "failed")):
+            and outcome in ("", "finished", "stopped", "failed", "ended")):
         raise HTTPException(400, "Choose other limits.")
     if start or end:
         since, until = moment(start, "start"), moment(end, "end")
@@ -529,7 +530,8 @@ def chosen_queries(database: str = "", user: str = "", session: int | None = Non
     else:
         since, until = c.utcnow() - dt.timedelta(hours=hours) if hours else None, None
     return {"database": database[:255], "user": user.strip()[:255], "session": session, "search": search.strip()[:500],
-            "outcome": outcome, "since": since, "until": until, "minimum_ms": minimum_ms}
+            "outcome": outcome, "since": since, "until": until, "minimum_ms": minimum_ms,
+            "address": address.strip()[:255], "host": host.strip()[:255], "application": application.strip()[:255]}
 
 
 @app.get("/api/query-history")

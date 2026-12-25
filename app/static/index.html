@@ -50,7 +50,7 @@ input:focus-visible,select:focus-visible{outline:3px solid #C9B4F2;outline-offse
 td .btn{min-height:32px;padding:0 10px}td .acts{display:flex;flex-wrap:wrap;gap:6px}td select{width:110px;height:32px}
 details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere}pre{margin:8px 0 0;padding:10px;background:#F2F5F4;border-radius:6px;font:12px/1.5 "IBM Plex Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .btn.danger{color:#A3283F}dialog{border:0;border-radius:10px;padding:24px;max-width:560px;width:calc(100% - 40px)}dialog::backdrop{background:rgba(16,48,47,.6)}dialog h2{margin-bottom:8px}dialog .acts{display:flex;gap:8px;margin-top:16px}
-#h-form label{flex-basis:130px}.why{color:#A3283F;margin-bottom:4px;overflow-wrap:anywhere}.why.quiet{color:#55635F}.trio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px;margin-bottom:18px}.trio .card{margin:0;min-width:0}
+#h-form label{flex-basis:130px}.nobreak{white-space:nowrap}.client{min-width:120px;max-width:200px;overflow-wrap:break-word}.why{color:#A3283F;margin-bottom:4px;overflow-wrap:anywhere}.why.quiet{color:#55635F}.trio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px;margin-bottom:18px}.trio .card{margin:0;min-width:0}
 .key{display:inline-flex;align-items:center;gap:6px;margin-right:12px}.key::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--c)}
 .count{background:#F3C1CB;color:#5C0F20;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600;margin-left:6px}
 </style>
@@ -95,8 +95,8 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <p class="err" id="q-err" role="alert" hidden></p>
 <div id="q-body">
 <div class="card"><h2>Active queries</h2><div class="scroll"><table><thead><tr><th scope="col">Tag</th><th scope="col">Session ID</th><th scope="col">User</th><th scope="col">Status</th><th scope="col">Running for</th><th scope="col">Workers</th><th scope="col">Memory</th><th scope="col" style="width:40%">Query</th><th scope="col" data-admin>Actions</th></tr></thead><tbody id="q-active"></tbody></table></div></div>
-<div class="card"><h2>Sessions</h2><div class="scroll"><table><thead><tr><th scope="col">Session ID</th><th scope="col">User</th><th scope="col">Application</th><th scope="col">Host</th><th scope="col">Signed in</th><th scope="col">Idle</th><th scope="col">Limits</th></tr></thead><tbody id="q-sessions"></tbody></table></div></div>
-<div class="card"><h2>Recently ended</h2><p class="hint">MonetDB remembers only the last few queries, and not which of them failed. Query history shows that.</p><div class="scroll"><table><thead><tr><th scope="col">Ended</th><th scope="col">Session ID</th><th scope="col">User</th><th scope="col">Status</th><th scope="col">Took</th><th scope="col" style="width:50%">Query</th></tr></thead><tbody id="q-done"></tbody></table></div></div>
+<div class="card"><h2>Sessions</h2><div class="scroll"><table><thead><tr><th scope="col">Session ID</th><th scope="col">User</th><th scope="col">Application</th><th scope="col">Host</th><th scope="col">Address</th><th scope="col">Signed in</th><th scope="col">Idle</th><th scope="col">Limits</th></tr></thead><tbody id="q-sessions"></tbody></table></div></div>
+<div class="card"><h2>Recently ended</h2><p class="hint">The last few queries. MonetDB does not tell here which of them failed. Query history shows that.</p><div class="scroll"><table><thead><tr><th scope="col">Ended</th><th scope="col">Session ID</th><th scope="col">User</th><th scope="col">Status</th><th scope="col">Took</th><th scope="col" style="width:50%">Query</th></tr></thead><tbody id="q-done"></tbody></table></div></div>
 </div>
 <dialog id="q-ask" aria-labelledby="q-ask-title"><h2 id="q-ask-title"></h2><p id="q-ask-text"></p><pre id="q-ask-sql"></pre><div class="acts"><button class="btn main" id="q-yes" type="button"></button><button class="btn" id="q-no" type="button">Cancel</button></div></dialog>
 </section>
@@ -110,14 +110,17 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <label data-own hidden>From<input id="h-from" type="datetime-local"></label>
 <label data-own hidden>To<input id="h-to" type="datetime-local"></label>
 <label>User<input id="h-user" maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+<label>Application<input id="h-app" maxlength="255" autocomplete="off"></label>
+<label>Host<input id="h-host" maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+<label>Client address<input id="h-address" maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
 <label>Session ID<input id="h-session" type="number" min="0" max="2147483647"></label>
-<label>Result<select id="h-outcome"><option value="">All</option><option value="finished">Finished</option><option value="stopped">Stopped</option><option value="failed">Failed</option></select></label>
+<label>Result<select id="h-outcome"><option value="">All</option><option value="finished">Finished</option><option value="stopped">Stopped</option><option value="failed">Failed</option><option value="ended">Ended</option></select></label>
 <label>Text in query or error<input id="h-text" type="search" maxlength="500"></label>
 <label>At least, ms<input id="h-min" type="number" min="0" max="86400000" value="0"></label>
 <label style="max-width:180px">Order<select id="h-order"><option value="">Newest first</option><option value="1">Slowest first</option></select></label>
 <button class="btn main">Search</button></form>
 <div class="trio" id="h-charts"></div>
-<div class="card"><div class="scroll"><table><thead><tr><th scope="col">Session ID</th><th scope="col">Started</th><th scope="col">Database</th><th scope="col">User</th><th scope="col">Result</th><th scope="col">Took</th><th scope="col">CPU</th><th scope="col">I/O wait</th><th scope="col">Rows</th><th scope="col" style="width:40%">Query</th></tr></thead><tbody id="h-rows"></tbody></table></div><button class="btn" id="h-more" type="button" hidden>Show more</button></div>
+<div class="card"><div class="scroll"><table><thead><tr><th scope="col">Session ID</th><th scope="col">Started</th><th scope="col">Database</th><th scope="col">User</th><th scope="col">Client</th><th scope="col">Result</th><th scope="col">Took</th><th scope="col">CPU</th><th scope="col">I/O wait</th><th scope="col">Rows</th><th scope="col" style="width:32%">Query</th></tr></thead><tbody id="h-rows"></tbody></table></div><button class="btn" id="h-more" type="button" hidden>Show more</button><p class="hint" style="margin-top:12px">Ended: MonetDB does not log some statements, such as CREATE and DROP. It is not known whether they succeeded, and their time is in whole seconds. Host and application are what the client says about itself.</p></div>
 </section>
 <section data-page="databases" hidden>
 <header><div><h1>Databases</h1><div class="sub">Everything monetdbd serves from this database farm</div></div></header>

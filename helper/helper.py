@@ -31,7 +31,10 @@ DBFARM = os.environ.get("WEBADMIN_DBFARM", "/var/monetdb5/dbfarm")
 LONGEST_TEXT = 10000                         # characters kept of a query in the history
 EMPTY_AT = 2000                               # rows in MonetDB's query log before it is emptied
 KEEP_SECONDS = 2                              # several viewers share one answer
-READ_SECONDS = 5                              # MonetDB remembers the session of only the last 64 queries or so
+LOOK_SECONDS = 1                              # MonetDB remembers only the last 64 queries or so, and only open sessions
+READ_SECONDS = 5                              # between readings of the query log
+REMEMBER_SECONDS = 3                          # a session that has just closed may still have ended queries
+SHOW_RECENT = 50                              # ended queries kept for the screen, so our own do not push them out
 FORGET_SECONDS = 300                          # stop reading when the portal no longer asks
 WAIT_SECONDS = 1                              # for an error message to appear in the server log
 LONGEST_MESSAGE = 1000
@@ -40,10 +43,15 @@ MOST_READY = 50000                            # ended queries waiting for the po
 # Every statement the helper can run. tests/test_helper.py checks that this list does not grow unnoticed.
 SQL = {
     "role": "SET ROLE sysadmin",
+    "plan": "SET optimizer = 'minimal_pipe'",                   # a plan without the step that logs, so our own queries stay out
+    # Recent queries with the session that ran them, in one statement because MonetDB's list of queries is short
+    "recent": "SELECT q.tag, q.sessionid, q.username, q.started, q.status, q.query, q.finished,"
+              " s.login, s.peer, s.hostname, s.application"
+              " FROM sys.queue('ALL') AS q LEFT JOIN sys.sessions AS s ON q.sessionid = s.sessionid AND q.username = s.username",
     "queue": "SELECT tag, sessionid, username, started, status, query, finished, maxworkers, footprint"
              " FROM sys.queue('ALL')",
     "sessions": "SELECT sessionid, username, login, idle, sessiontimeout, querytimeout, workerlimit, memorylimit,"
-                " hostname, application, client FROM sys.sessions",
+                " hostname, application, client, peer FROM sys.sessions",
     "pause": "CALL sys.pause(%s, %s)",
     "resume": "CALL sys.resume(%s, %s)",
     "stop": "CALL sys.stop(%s, %s)",
@@ -82,6 +90,14 @@ def hide_secrets(query):
 def number(oid):
     """MonetDB gives the numbers in its query log as text, such as 315@0."""
     return int(str(oid).split("@")[0])
+
+
+def address(peer):
+    """MonetDB writes [192.0.2.7]:41640, or <UNIX SOCKET> for a connection on the server itself."""
+    if not peer:
+        return None
+    found = re.fullmatch(r"\[(?:::ffff:)?([^\]]+)\]:\w*", peer)
+    return found[1] if found else "Local socket" if "SOCKET" in peer else peer[:255]
 
 
 def iso(t):
@@ -212,13 +228,14 @@ class Databases:
             raise
         conn.settimeout(15)
         try:
-            conn.cursor().execute(SQL["role"])
+            for key in ("role", "plan"):
+                conn.cursor().execute(SQL[key])
         except pymonetdb.Error:
             conn.close()
             raise Refused("not_set_up", "Monitoring is not set up for this database.") from None
         return conn
 
-    def run(self, name, *steps):
+    def run(self, name, *steps, again=True):
         """Runs statements from SQL by their name. The caller holds the lock of this database."""
         for attempt in (1, 2):
             fresh = name not in self.connections
@@ -241,7 +258,7 @@ class Databases:
                     except Exception:
                         pass
                 # try once more if an old connection had gone, but never repeat an action
-                if fresh or attempt == 2 or any(k in ("pause", "resume", "stop", "log_empty") for k, *_ in steps):
+                if fresh or attempt == 2 or not again or any(k in ("pause", "resume", "stop", "log_empty") for k, *_ in steps):
                     log.warning("%s: %s", name, e)
                     raise Refused("failed", "MonetDB did not accept this: " + str(e).strip()[:300]) from None
 
@@ -256,28 +273,37 @@ class Databases:
         # Everything is logged and the portal's limit is applied later: otherwise a failed query looks like a fast one.
         # Switched on every time, because MonetDB forgets it when the database restarts.
         # The order matters. A query that has ended in the queue has its times already, and one with times has its text.
-        _, queue, sessions, calls, texts = self.run(
-            name, ("log_on", 0), ("queue",), ("sessions",), ("log_calls",), ("log_texts",))
+        _, recent, calls, texts = self.run(name, ("log_on", 0), ("recent",), ("log_calls",), ("log_texts",))
         if known.connection is not self.connections[name]:       # perhaps restarted, and then its numbers start again
-            known.start_again(self.connections[name], queue)
-        known.add(queue, sessions, texts, calls, error_log.read(name))
+            known.start_again(self.connections[name], recent)
+        known.add(recent, texts, calls, error_log.read(name))
         if max(len(texts), len(calls)) >= EMPTY_AT:
             # Read once more just before emptying, so that hardly anything can end in between
-            queue, sessions, calls, texts, _, after = self.run(
-                name, ("queue",), ("sessions",), ("log_calls",), ("log_texts",), ("log_empty",), ("queue",))
-            known.add(queue, sessions, texts, calls, error_log.read(name))
+            recent, calls, texts, _, after = self.run(
+                name, ("recent",), ("log_calls",), ("log_texts",), ("log_empty",), ("recent",))
+            known.add(recent, texts, calls, error_log.read(name))
             known.emptied(after)
         known.read_at = time.monotonic()
         return known
 
+    def look(self, name, known):
+        """A light look at recent queries and their sessions, between two readings of the log."""
+        with self.lock(name):
+            conn = self.connections.get(name)
+            if conn is not None and conn is known.connection:    # never connect here: that could start a database
+                known.look(self.run(name, ("recent",), again=False)[0])
+
     def keep_reading(self):
-        """Reads the logs the portal asked for lately, until the program ends."""
+        """Follows the databases the portal asked for lately, until the program ends."""
         while True:
-            time.sleep(READ_SECONDS)
+            time.sleep(LOOK_SECONDS)
             for name, known in list(self.logs.items()):
                 if time.monotonic() - known.asked_at > FORGET_SECONDS:
                     continue
                 try:
+                    if time.monotonic() - known.read_at < READ_SECONDS:
+                        self.look(name, known)
+                        continue
                     self.check(name)
                     with self.lock(name):
                         if self.logs.get(name) is known:         # not switched off meanwhile
@@ -293,6 +319,7 @@ class QueryLog:
 
     MonetDB notes the text of a query when it starts, and its times only when it ends well. Its queue tells which
     queries have ended. So a query that has ended, with a text but without times, has failed or was stopped.
+    Some statements, such as CREATE and DROP, are never logged. Of those it is only known that they have ended.
     """
 
     def __init__(self):
@@ -300,35 +327,61 @@ class QueryLog:
         self.asked_at = self.read_at = time.monotonic()
         self.start_again(None, [])
 
-    def start_again(self, connection, queue):
+    def start_again(self, connection, recent):
         self.connection, self.seen = connection, 0
-        self.texts = {}                       # by query number
-        self.where = {}                       # query number: (session, when it signed in)
-        self.logins = {}                      # session: when it signed in
-        self.active = {}                      # query number: its last row in the queue
-        # Numbers of queries whose end is known. What ended before now may have run while the log left out fast
+        self.texts = {}                       # by query number, from the log
+        self.asked = {}                       # query number: (user, start, text), from the queue
+        self.where = {}                       # query number: (session, when it signed in, (address, host, application))
+        self.clients = {}                     # session: (user, when it signed in, those three, when seen last)
+        self.active = {}                      # query number: (start, status)
+        self.ended = {}                       # query number: (start, end, status), result not known yet
+        self.unsure = set()                   # ended while the log was emptied
+        self.recent = collections.OrderedDict()                 # the last ended queries, for the screen
+        # Numbers of queries whose result is known. What ended before now may have run while the log left out fast
         # queries, or was off. Then missing times do not mean that it failed.
-        self.done = {row[0] for row in queue if row[6] is not None}
+        self.done = {row[0] for row in recent if row[6] is not None}
         self.waiting = []                     # ended well, but not seen in the queue yet
         self.failed = []                      # (since when, query): waiting a moment for its error message
         self.log_names = {}                   # (session, when it signed in): its name in the server log
-        self.failures = collections.deque(maxlen=500)            # (second, session, sign-in) of recent failures
+        self.failures = collections.deque(maxlen=500)            # (second, (session, sign-in)) of recent failures
 
-    def add(self, queue, sessions, texts, calls, errors=None):
-        """errors: what the server log says, or None if it cannot be read."""
-        self.messages = errors is not None
-        self.logins.update((row[0], row[2]) for row in sessions)
-        ended = {}
-        for tag, session, user, started, status, _, finished, *_ in queue:
+    def look(self, recent):
+        """Takes in MonetDB's list of recent queries."""
+        now, listed = time.monotonic(), set()
+        for tag, session, user, started, status, query, finished, login, peer, host, application in recent:
+            listed.add(tag)
             if user == LOGIN:
                 continue
-            if tag not in self.where:         # a session number is used again after a sign-out
-                login = self.logins.get(session)
-                self.where[tag] = (session, login if login and login <= started else None)
+            if login and login <= started:    # a session number is used again after a sign-out
+                self.clients[session] = (user, login, (address(peer), host, application), now)
+            if tag not in self.where:
+                client = self.clients.get(session)
+                if client and client[0] == user and client[1] <= started and now - client[3] <= REMEMBER_SECONDS:
+                    self.where[tag] = (session, client[1], client[2])
+                else:
+                    self.where[tag] = (session, None, (None, None, None))
+                self.asked[tag] = (user, started, (hide_secrets(query) or "")[:LONGEST_TEXT])
             if finished is None:
                 self.active[tag] = (started, status)
-            else:
-                ended[tag] = (started, finished, status)
+                continue
+            self.active.pop(tag, None)
+            if tag not in self.done:
+                self.ended[tag] = (started, finished, status)
+            if tag not in self.recent:
+                self.recent[tag] = {"tag": tag, "session": session, "user": user, "started": started, "status": status,
+                                    "query": self.asked.get(tag, (0, 0, ""))[2], "finished": finished, "workers": None, "memory_mb": None}
+                while len(self.recent) > SHOW_RECENT:
+                    self.recent.popitem(last=False)
+        for tag, (started, status) in list(self.active.items()):
+            if tag not in listed:             # it ended, and MonetDB has forgotten it already
+                del self.active[tag]
+                if tag not in self.done:
+                    self.ended[tag] = (started, None, "aborted" if status == "stopping" else status)
+
+    def add(self, recent, texts, calls, errors=None):
+        """errors: what the server log says, or None if it cannot be read."""
+        self.messages = errors is not None
+        self.look(recent)
         for oid, owner, defined, query, pipe, optimize in texts:
             if owner != LOGIN and query is not None:
                 self.texts[number(oid)] = (owner, defined, hide_secrets(query)[:LONGEST_TEXT], pipe, optimize)
@@ -342,7 +395,7 @@ class QueryLog:
         for oid, start, stop, tuples, run, ship, cpu, io in new:
             i = number(oid)
             self.done.add(i)
-            if i in self.texts:
+            if i in self.texts or i in self.asked:
                 call = (i, start, stop, run, ship, tuples, cpu, io, None)
                 if i in self.where:
                     self.give(*call)
@@ -350,19 +403,16 @@ class QueryLog:
                     self.waiting.append(call)
 
         self.explain(errors)
-        listed = {row[0] for row in queue}
-        for tag, (started, status) in list(self.active.items()):
-            if tag in ended or tag in self.done:
-                del self.active[tag]
-            elif tag not in listed:           # it ended, and MonetDB has forgotten it already
-                del self.active[tag]
-                ended[tag] = (started, None, "aborted" if status == "stopping" else status)
-        for tag, (started, finished, status) in ended.items():
-            if tag not in self.done and tag in self.texts:
+        for tag, (started, finished, status) in self.ended.items():
+            if tag not in self.done:
                 run = int((finished - started).total_seconds() * 1000000) if finished else None
-                self.give(tag, self.texts[tag][1], finished, run, 0, None, None, None, "stopped" if status == "aborted" else "failed")
-            self.done.add(tag)
-        for kept in (self.texts, self.where):
+                logged = tag in self.texts
+                outcome = "stopped" if status == "aborted" else "failed" if logged and tag not in self.unsure else "ended"
+                self.give(tag, self.texts[tag][1] if logged else started, finished, run, 0, None, None, None, outcome)
+                self.done.add(tag)
+        self.ended.clear()
+        self.unsure.clear()
+        for kept in (self.texts, self.where, self.asked):
             for old in sorted(kept.keys() - self.active.keys())[:-10000]:
                 del kept[old]
         if len(self.done) > 20000:
@@ -408,27 +458,29 @@ class QueryLog:
         return before[-1][2] if mine and before and before[-1][1] == mine else None
 
     def give(self, i, start, stop, run, ship, tuples, cpu, io, outcome):
-        owner, _, query, pipe, optimize = self.texts[i]
-        session, login = self.where.get(i, (None, None))
+        if i in self.texts:
+            owner, _, query, pipe, optimize = self.texts[i]
+        else:
+            (owner, _, query), pipe, optimize = self.asked[i], None, None
+        session, login, (peer, host, application) = self.where.get(i, (None, None, (None, None, None)))
         q = {"id": i, "user": owner, "session": session, "login": iso(login), "query": query, "pipe": pipe,
              "optimize_us": optimize, "started": iso(start), "stopped": iso(stop), "tuples": tuples,
-             "run_us": run, "ship_us": ship, "cpu": cpu, "io": io, "outcome": outcome, "error": None}
+             "run_us": run, "ship_us": ship, "cpu": cpu, "io": io, "outcome": outcome, "error": None,
+             "address": peer, "host": host, "application": application}
         if outcome == "failed" and self.messages:
             self.failures.append((stop or start, (session, login)))
             self.failed.append((time.monotonic(), q, stop, (session, login)))
         else:
             self.ready.append(q)
 
-    def emptied(self, queue):
+    def emptied(self, recent):
         """A query that ended just before the log was emptied left no times, which does not mean that it failed."""
         self.seen = 0
-        for tag, _, _, _, _, _, finished, *_ in queue:
-            if finished is not None:
-                self.done.add(tag)
-                self.active.pop(tag, None)
+        self.look(recent)
+        self.unsure = set(self.ended)
 
     def take(self, minimum_ms):
-        """Hands over what is ready. A stopped or failed query counts however short it was."""
+        """Hands over what is ready. What did not simply finish counts however short it was."""
         self.asked_at = time.monotonic()
         found = [q for q in self.ready if q["outcome"] or q["run_us"] + q["ship_us"] >= minimum_ms * 1000]
         self.ready.clear()
@@ -451,10 +503,13 @@ def do_activity(request):
             return kept[1]
         queries = [{**q, "query": hide_secrets(q["query"]), "started": iso(q["started"]), "finished": iso(q["finished"])}
                    for q in databases.queue(name)]
+        known, listed = databases.logs.get(name), {q["tag"] for q in queries}
+        queries += [{**q, "started": iso(q["started"]), "finished": iso(q["finished"])}
+                    for q in (known.recent.values() if known else ()) if q["tag"] not in listed]
         keys = ("session", "user", "login", "idle", "session_timeout", "query_timeout", "worker_limit",
-                "memory_limit_mb", "host", "application", "client")
+                "memory_limit_mb", "host", "application", "client", "address")
         sessions = [dict(zip(keys, r)) for r in databases.run(name, ("sessions",))[0]]
-        sessions = [{**s, "login": iso(s["login"]), "idle": iso(s["idle"])} for s in sessions if s["user"] != LOGIN]
+        sessions = [{**s, "login": iso(s["login"]), "idle": iso(s["idle"]), "address": address(s["address"])} for s in sessions if s["user"] != LOGIN]
         answer = {"queries": queries, "sessions": sessions}
         databases.answers[name] = (time.monotonic(), answer)
         return answer

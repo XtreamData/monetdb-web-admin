@@ -33,6 +33,10 @@ def text(i, user="etl", query="select 1"):
     return (f"{i}@0", user, T, query, "p", 5)
 
 
+def session(i, user="etl", login=T, host="bi02", application="Report server", peer="[192.0.2.7]:41640"):
+    return (i, user, login, None, 0, 0, 0, 0, host, application, "library", peer)
+
+
 def queued(tag, status="running", session=1, user="etl", finished=None, started=T):
     return (tag, session, user, started, status, "select 1", finished, 1, 1)
 
@@ -49,7 +53,9 @@ class FakeCursor:
 
     def execute(self, sql, args=None):
         self.ran.append((sql, args))
-        self.rows = {h.SQL["queue"]: list(NOW), h.SQL["sessions"]: list(SESSIONS), h.SQL["log_texts"]: list(TEXTS),
+        sessions = {row[0]: row for row in SESSIONS}
+        self.rows = {h.SQL["queue"]: list(NOW), h.SQL["recent"]: [
+            q[:7] + ((c[2], c[11], c[8], c[9]) if (c := sessions.get(q[1])) and c[1] == q[2] else (None,) * 4) for q in NOW], h.SQL["sessions"]: list(SESSIONS), h.SQL["log_texts"]: list(TEXTS),
                      h.SQL["log_calls"]: list(CALLS)}.get(sql, [])
         if sql == h.SQL["log_empty"]:
             TEXTS.clear()
@@ -84,21 +90,23 @@ class Helper(unittest.TestCase):
         """If this fails, someone gave the helper more power. That needs a decision, not a changed test."""
         self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off"})
         self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items()},
-                         {"role": "SET", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
+                         {"role": "SET", "plan": "SET", "recent": "SELECT", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
                           "log_on": "CALL", "log_off": "CALL", "log_empty": "CALL", "log_texts": "SELECT", "log_calls": "SELECT"})
         self.assertEqual([h.SQL[k] for k in ("pause", "resume", "stop")],
                          ["CALL sys.pause(%s, %s)", "CALL sys.resume(%s, %s)", "CALL sys.stop(%s, %s)"])
         self.assertTrue(h.SQL["queue"].endswith("FROM sys.queue('ALL')") and h.SQL["sessions"].endswith("FROM sys.sessions"))
+        self.assertEqual([h.SQL["role"], h.SQL["plan"]], ["SET ROLE sysadmin", "SET optimizer = 'minimal_pipe'"])
         self.assertEqual([h.SQL[k] for k in ("log_on", "log_off", "log_empty")],
                          ["CALL sys.querylog_enable(%s)", "CALL sys.querylog_disable()", "CALL sys.querylog_empty()"])
         self.assertEqual({v.split(" FROM ")[1] for v in h.SQL.values() if v.startswith("SELECT")},
-                         {"sys.queue('ALL')", "sys.sessions", "sys.querylog_catalog", "sys.querylog_calls"})
+                         {"sys.queue('ALL') AS q LEFT JOIN sys.sessions AS s ON q.sessionid = s.sessionid AND q.username = s.username",
+                          "sys.queue('ALL')", "sys.sessions", "sys.querylog_catalog", "sys.querylog_calls"})
         self.assertEqual(h.STATUS_COMMAND, ["monetdb", "status", "-l"])
 
     def test_statements_are_run_only_from_the_list(self):
         with open(os.path.join(ROOT, "helper", "helper.py")) as f:
             code = f.read()
-        self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ['SQL["role"]', "SQL[key]"])
+        self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ["SQL[key]", "SQL[key]"])
         self.assertEqual(re.findall(r"subprocess\.\w+\((\w+)", code), ["LOG_COMMAND", "STATUS_COMMAND"])
         self.assertEqual(h.LOG_COMMAND[:3], ["monetdbd", "get", "logfile"])
 
@@ -163,7 +171,7 @@ class Helper(unittest.TestCase):
 
     def test_history_knows_the_session(self):
         late = T + dt.timedelta(minutes=5)
-        SESSIONS[:] = [(1, "etl", T), (2, "ann", late)]
+        SESSIONS[:] = [session(1), session(2, "etl", late)]
         NOW[:] = [queued(1), queued(2, session=2)]     # session number 2 is used by someone else now
         TEXTS.extend([text(1), text(2), text(3)])
         CALLS.extend([call(1), call(2), call(3)])
@@ -179,10 +187,10 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.ends(), [])
         CALLS.append(call(1))
         NOW[:] = [queued(1, "finished", finished=later), queued(2, "finished", finished=later), queued(3, "aborted", finished=later),
-                  queued(4), queued(20, "finished", finished=later)]     # 5 and 6 are forgotten already, 20 started before logging
+                  queued(4), queued(20, "finished", finished=later)]     # 5 and 6 are forgotten already, 20 was not logged
         found = self.history(minimum_ms=60000)
         self.assertEqual([(q["id"], q["outcome"], q["run_us"]) for q in found],
-                         [(2, "failed", 7000000), (3, "stopped", 7000000), (5, "failed", None), (6, "stopped", None)])
+                         [(2, "failed", 7000000), (3, "stopped", 7000000), (20, "ended", 7000000), (5, "failed", None), (6, "stopped", None)])
         self.assertEqual(self.ends(), [])
 
     def test_history_does_not_call_a_query_failed_because_the_log_was_emptied(self):
@@ -197,7 +205,7 @@ class Helper(unittest.TestCase):
             execute(cursor, sql, args)
         with mock.patch.object(FakeCursor, "execute", ends_meanwhile):
             self.new()
-        self.assertEqual(self.ends(), [])
+        self.assertEqual(self.ends(), [(2, "ended")])
 
     def test_history_does_not_judge_what_ended_before_it_started(self):
         TEXTS.extend([text(1), text(2)])      # 1 was too fast for the limit of an earlier version
@@ -210,7 +218,7 @@ class Helper(unittest.TestCase):
         """Whatever the moment between two steps, a short query must arrive, once and as finished."""
         self.new()
         execute = FakeCursor.execute
-        for i, step in enumerate(("queue", "sessions", "log_calls", "log_texts"), 100):
+        for i, step in enumerate(("recent", "log_calls", "log_texts"), 100):
             def runs_meanwhile(cursor, sql, args=None, i=i, step=step):
                 if sql == h.SQL[step] and i not in [q[0] for q in NOW]:
                     TEXTS.append(text(i))
@@ -220,6 +228,66 @@ class Helper(unittest.TestCase):
             with mock.patch.object(FakeCursor, "execute", runs_meanwhile):
                 found = self.ends()
             self.assertEqual(found + self.ends() + self.ends(), [(i, None)], step)
+
+    def test_history_knows_the_client(self):
+        SESSIONS[:] = [session(1), session(2, "ann", host=None, application=None, peer="<UNIX SOCKET>")]
+        NOW[:] = [queued(1), queued(2, session=2, user="ann"), queued(3, session=3)]
+        self.new()
+        SESSIONS.clear()                      # session 1 runs one more query and closes at once
+        NOW.append(queued(4, "finished", finished=T))
+        TEXTS.extend(text(i) for i in (1, 2, 3, 4))
+        CALLS.extend(call(i) for i in (1, 2, 3, 4))
+        self.assertEqual([(q["id"], q["address"], q["host"], q["application"]) for q in self.history()],
+                         [(1, "192.0.2.7", "bi02", "Report server"), (2, "Local socket", None, None), (3, None, None, None),
+                          (4, "192.0.2.7", "bi02", "Report server")])
+        SESSIONS[:] = [session(1, "ann", host="other")]         # someone else uses number 1 now
+        NOW.append(queued(5, "finished", finished=T))
+        self.assertEqual([(q["id"], q["host"]) for q in self.history()], [(5, "bi02")])
+        with mock.patch.object(h, "REMEMBER_SECONDS", -1):
+            NOW.append(queued(6, "finished", finished=T))
+            self.assertEqual([(q["id"], q["host"]) for q in self.history()], [(6, None)])
+
+    def test_history_has_statements_that_monetdb_does_not_log(self):
+        NOW.clear()
+        self.new()
+        NOW[:] = [(1, 1, "etl", T, "finished", "create user x with password 'hunter2'", T, 1, 1), queued(2, "aborted", finished=T),
+                  queued(3, "finished", user=h.LOGIN, finished=T)]
+        self.assertEqual([(q["id"], q["outcome"], q["query"]) for q in self.history(60000)],
+                         [(1, "ended", "create user x with password '*** (hidden, may contain a password)"), (2, "stopped", "select 1")])
+        self.assertEqual(self.new(), [])
+
+    def test_a_look_between_two_readings(self):
+        """It catches what is gone before the next reading, and never makes a connection."""
+        NOW.clear()
+        self.new()
+        known, fresh = h.databases.logs["sales"], h.databases
+        connections = fresh._connect.call_count
+        SESSIONS[:] = [session(1)]
+        NOW[:] = [queued(1, "finished", finished=T), queued(2)]
+        TEXTS.extend([text(1), text(2)])
+        self.ran.clear()
+        fresh.look("sales", known)
+        self.assertEqual(self.ran, [(h.SQL["recent"], None)])
+        NOW.clear()
+        SESSIONS.clear()
+        self.assertEqual([(q["id"], q["outcome"], q["host"]) for q in self.history()], [(1, "failed", "bi02"), (2, "failed", "bi02")])
+        with mock.patch.object(FakeCursor, "execute", side_effect=OSError("gone")):
+            with self.assertRaises(h.Refused):
+                fresh.look("sales", known)
+        fresh.look("sales", known)
+        self.assertEqual(fresh._connect.call_count, connections)
+
+    def test_recent_queries_stay_on_the_screen(self):
+        NOW[:] = [queued(i, "finished", finished=T) for i in range(1, h.SHOW_RECENT + 11)]
+        self.new()
+        NOW[:] = [queued(100), queued(101, "finished", user=h.LOGIN, finished=T)]
+        r = self.ask(do="activity", database="sales")
+        self.assertEqual([q["tag"] for q in r["queries"]], [100, *range(11, h.SHOW_RECENT + 11)])
+        self.assertEqual(set(r["queries"][0]), set(r["queries"][1]))
+
+    def test_addresses(self):
+        self.assertEqual([h.address(x) for x in ("[127.0.0.1]:41640", "[::ffff:192.0.2.7]:5", "[2001:db8::1]:9", "<UNIX SOCKET>", None, "")],
+                         ["127.0.0.1", "192.0.2.7", "2001:db8::1", "Local socket", None, None])
 
     def test_history_starts_again_after_a_restart(self):
         NOW[:] = [queued(1)]
@@ -234,12 +302,12 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.ends(), [(1, None)])
 
     def failing(self, *failures, errors):
-        """failures: (number, session, second it ended). Returns the messages, in the order of the numbers."""
+        """failures: (query, session, second it ended). Returns the messages, in the order of the queries."""
         at = lambda second: T + dt.timedelta(seconds=second)  # noqa: E731
         self.errors = [(at(second), name, message) for second, name, message in errors]
-        SESSIONS[:] = [(s, "etl", T) for s in range(1, 9)]
-        for i, session, second in failures:
-            NOW.append(queued(i, "finished", session, finished=at(second)))
+        SESSIONS[:] = [session(s) for s in range(1, 9)]
+        for i, number, second in failures:
+            NOW.append(queued(i, "finished", number, finished=at(second)))
             TEXTS.append(text(i))
         found = self.history()                # nothing yet: MonetDB may still be writing the message
         self.assertEqual([q["id"] for q in found if q["outcome"]], [])

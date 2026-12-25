@@ -120,13 +120,13 @@ class Access(unittest.TestCase):
             asked.append((start, step, chosen))
             return [(0, None, 5), (0, "failed", 2), (3, "stopped", 1), (99, None, 1)], [(0, 2), (3, 1)], 2
         with mock.patch.object(store, "count_queries", count):
-            r = t.get("/api/query-history/numbers", params={"start": "2026-05-01T02:00:30+02:00", "end": "2026-05-01T00:30:00Z", "session": 3, "outcome": "failed"})
+            r = t.get("/api/query-history/numbers", params={"start": "2026-05-01T02:00:30+02:00", "end": "2026-05-01T00:30:00Z", "session": 3, "outcome": "failed", "host": " bi02 "})
             self.assertEqual(r.status_code, 200, r.text)
             d = r.json()
             self.assertEqual((d["start"], d["step"], len(d["queries"])), ("2026-05-01T00:00:00Z", 60, 31))
             self.assertEqual((d["queries"][:4], d["failed"][0], d["stopped"][3], d["sessions"][:4]), ([7, 0, 0, 1], 2, 1, [2, 0, 0, 1]))
             self.assertEqual(d["totals"], {"sessions": 2, "queries": 8, "stopped": 1, "failed": 2})
-            self.assertEqual((asked[0][2]["session"], asked[0][2]["outcome"]), (3, "failed"))
+            self.assertEqual([asked[0][2][k] for k in ("session", "outcome", "host", "address")], [3, "failed", "bi02", ""])
             for hours in (1, 24, 168, 720, 87600):
                 self.assertLessEqual(len(t.get(f"/api/query-history/numbers?hours={hours}").json()["queries"]), server.MOST_STEPS + 1)
         for bad in ("start=x&end=y", "start=2026-05-01T00:00:00Z", "start=2026-05-02T00:00:00Z&end=2026-05-01T00:00:00Z", "outcome=x", "session=-1", "hours=-1"):

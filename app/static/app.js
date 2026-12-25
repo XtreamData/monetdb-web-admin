@@ -135,10 +135,10 @@ async function drawQueries() {
       }
       return row;
     });
-    fill('q-sessions', d.sessions, 7, 'Nobody is connected.', (s) => {
+    fill('q-sessions', d.sessions, 8, 'Nobody is connected.', (s) => {
       const lim = []; if (s.query_timeout > 0) lim.push('query ' + s.query_timeout + ' s'); if (s.session_timeout > 0) lim.push('session ' + s.session_timeout + ' s');
       if (s.worker_limit > 0) lim.push(s.worker_limit + ' workers'); if (s.memory_limit_mb > 0) lim.push(s.memory_limit_mb + ' MB');
-      return [s.session, s.user, s.application || 'Unknown', s.host || 'Unknown', when(s.login), s.idle ? span(new Date(d.now) - new Date(s.idle)) : 'Active', lim.join(', ') || 'None'];
+      return [s.session, s.user, s.application || 'Unknown', s.host || 'Unknown', s.address || 'Unknown', when(s.login), s.idle ? span(new Date(d.now) - new Date(s.idle)) : 'Active', lim.join(', ') || 'None'];
     });
     fill('q-done', done, 6, 'Nothing yet.', (q) => [new Date(q.finished).toLocaleTimeString(), q.session, q.user, q.status === 'aborted' ? 'Stopped' : 'Ended', span(new Date(q.finished) - new Date(q.started)), queryText(q.query)]);
   } catch (e) {
@@ -285,12 +285,19 @@ let found = 0, chosen = {}, searches = 0;
 function choose() {
   const own = $('h-hours').value === 'own';
   if (own && !($('h-from').value && $('h-to').value)) { const e = new Error('Choose when the period starts and ends.'); e.status = 400; throw e; }
-  const f = { database: $('h-db').value, user: $('h-user').value, search: $('h-text').value, outcome: $('h-outcome').value, minimum_ms: $('h-min').value || 0 };
+  const f = { database: $('h-db').value, user: $('h-user').value, search: $('h-text').value, outcome: $('h-outcome').value, minimum_ms: $('h-min').value || 0, address: $('h-address').value, host: $('h-host').value, application: $('h-app').value };
   if ($('h-session').value !== '') f.session = $('h-session').value;
   if (own) { f.start = new Date($('h-from').value).toISOString(); f.end = new Date($('h-to').value).toISOString(); } else f.hours = $('h-hours').value;
   return f;
 }
-const resultOf = (r) => r.outcome === 'stopped' ? el('span', 'Stopped', 'warning') : r.outcome === 'failed' ? el('span', 'Failed', 'critical') : 'Finished';
+const resultOf = (r) => r.outcome === 'stopped' ? el('span', 'Stopped', 'warning') : r.outcome === 'failed' ? el('span', 'Failed', 'critical') : r.outcome === 'ended' ? 'Ended' : 'Finished';
+function startOf(r) {
+  const t = new Date(r.started), cell = el('div', t.toLocaleDateString([], { dateStyle: 'medium' }), 'nobreak'); cell.append(el('div', t.toLocaleTimeString([], { timeStyle: 'medium' }))); return cell;
+}
+function clientOf(r) {                                    // application, and below it the host and address
+  const cell = el('div', r.application || (r.host || r.address ? 'No name given' : 'Unknown'), r.application ? 'client' : 'client quiet');
+  if (r.host) cell.append(el('div', r.host, 'small quiet')); if (r.address) cell.append(el('div', r.address, 'small quiet')); return cell;
+}
 function withError(r) {
   const cell = el('div');
   if (r.outcome === 'failed') { const e = el('div', r.error || 'The error message is not known.', r.error ? 'why' : 'why quiet'); cell.append(e); }
@@ -302,7 +309,7 @@ async function searchHistory(fresh) {
   const [d, m] = await Promise.all([list, fresh ? api('/api/query-history/numbers?' + new URLSearchParams(chosen)) : null]);
   if (turn !== searches || !me) return;                    // a newer search is on its way
   const old = [...$('h-rows').children];
-  fill('h-rows', d.queries, 10, 'No queries found. A query appears here within a minute or two after it has ended.', (r) => [r.session ?? 'Unknown', new Date(r.started).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' }), r.database, r.user, resultOf(r), r.run_us == null ? 'Unknown' : r.outcome && r.run_us < 1e6 ? 'About a second or less' : took(r.run_us + r.ship_us), pct(r.cpu), pct(r.io), r.tuples == null ? 'None' : r.tuples.toLocaleString(), withError(r)]);
+  fill('h-rows', d.queries, 11, 'No queries found. A query appears here within a minute or two after it has ended.', (r) => [r.session ?? 'Unknown', startOf(r), r.database, r.user, clientOf(r), resultOf(r), r.run_us == null ? 'Unknown' : r.outcome && r.run_us < 1e6 ? 'About 1 s' : took(r.run_us + r.ship_us), pct(r.cpu), pct(r.io), r.tuples == null ? 'None' : r.tuples.toLocaleString(), withError(r)]);
   if (!fresh) $('h-rows').prepend(...old);
   found += d.queries.length; $('h-more').hidden = !d.more;
   if (m) $('h-charts').replaceChildren(
