@@ -8,9 +8,10 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | 2. Sign-in and roles | 7 of 8 | `█████████░` |
 | 3. Queries and sessions | 6 of 6 | `██████████` |
 | 4. Databases and configuration | 3 of 4 | `████████░░` |
-| 5. Storage and backups | 0 of 5 | `░░░░░░░░░░` |
+| 5. Storage and table maintenance | 0 of 2 | `░░░░░░░░░░` |
 | 6. Alerts and logs | 0 of 4 | `░░░░░░░░░░` |
 | 7. Version 1.0 | 1 of 4 | `██░░░░░░░░` |
+| 8. Snapshots | 0 of 3 | `░░░░░░░░░░` |
 
 ## 1. Foundation
 
@@ -55,15 +56,12 @@ Manage databases and settings without the command line.
 - [x] Settings per database ([#22](https://github.com/XtreamData/monetdb-web-admin/issues/22))
 - [ ] Settings for the whole server ([#23](https://github.com/XtreamData/monetdb-web-admin/issues/23))
 
-## 5. Storage and backups
+## 5. Storage and table maintenance
 
-Know where space goes, and be able to restore.
+Know where space goes, and keep tables in good shape.
 
 - [ ] Table and column sizes ([#24](https://github.com/XtreamData/monetdb-web-admin/issues/24))
 - [ ] Update statistics and vacuum ([#25](https://github.com/XtreamData/monetdb-web-admin/issues/25))
-- [ ] Take, restore and remove snapshots ([#26](https://github.com/XtreamData/monetdb-web-admin/issues/26))
-- [ ] Snapshot schedule and how many to keep ([#27](https://github.com/XtreamData/monetdb-web-admin/issues/27))
-- [ ] Copy snapshots to another disk or machine ([#28](https://github.com/XtreamData/monetdb-web-admin/issues/28))
 
 ## 6. Alerts and logs
 
@@ -82,3 +80,11 @@ Ready for others to install and use.
 - [ ] Several MonetDB servers ([#34](https://github.com/XtreamData/monetdb-web-admin/issues/34))
 - [ ] Security review ([#35](https://github.com/XtreamData/monetdb-web-admin/issues/35))
 - [x] Decide: licence ([#36](https://github.com/XtreamData/monetdb-web-admin/issues/36))
+
+## 8. Snapshots
+
+Take, schedule, copy and restore snapshots. Comes after the other milestones, decided by the owner.
+
+- [ ] Take, restore and remove snapshots ([#26](https://github.com/XtreamData/monetdb-web-admin/issues/26))
+- [ ] Snapshot schedule and how many to keep ([#27](https://github.com/XtreamData/monetdb-web-admin/issues/27))
+- [ ] Copy snapshots to another disk or machine ([#28](https://github.com/XtreamData/monetdb-web-admin/issues/28))
