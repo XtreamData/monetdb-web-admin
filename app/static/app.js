@@ -36,29 +36,33 @@ function rows(body, list, cells) {
 const acting = {};                                          // databases that are being changed, and the word for it
 function databaseActions(d) {
   if (acting[d.name]) return el('span', acting[d.name] + '…', 'quiet');
+  if (nowData && ((nowData.deleting || {})[d.name] || {}).state === 'working') return el('span', 'Taking a snapshot, then deleting…', 'quiet');
   const acts = el('div', undefined, 'acts');
-  const add = (action, label, cls) => { const b = el('button', label, 'btn' + cls); b.type = 'button'; b.setAttribute('aria-label', label + ' for ' + d.name); b.addEventListener('click', () => action === 'settings' ? openSettings(d.name) : askDatabase(d, action)); acts.append(b); };
+  const add = (action, label, cls) => { const b = el('button', label, 'btn' + cls); b.type = 'button'; b.setAttribute('aria-label', label + ' for ' + d.name); b.addEventListener('click', () => action === 'settings' ? openSettings(d.name) : action === 'delete' ? askDelete(d) : askDatabase(d, action)); acts.append(b); };
   add('settings', 'Settings', '');
   if (me.role !== 'admin') return acts;
   if (d.name === 'webadmin') { acts.append(el('span', 'Protected, the portal needs it', 'quiet')); return acts; }
   if (d.state === 'running') add('stop', 'Stop', ' danger'); else if (d.state !== 'starting') add('start', 'Start', '');
   if (!d.maintenance) add('lock', 'Start maintenance', ''); else if (d.state === 'running') add('release', 'End maintenance', '');
+  if (d.state === 'running') add('kill', 'Kill', ' danger'); else if (d.state !== 'starting') add('delete', 'Delete', ' danger');
   return acts;
 }
 const DB_ACTIONS = {
   start: ['Start', 'Starting', (d) => d.maintenance ? 'It stays in maintenance mode, so only MonetDB\'s administrator can sign in. When it runs, you can end maintenance mode.' : 'Everyone can use it as soon as it has started. After a crash this can take longer.'],
   stop: ['Stop', 'Stopping', () => 'Everyone is disconnected, running queries end without a result, and changes that are not committed are undone. MonetDB waits up to a minute for this, unless your server is set differently, and then forces it.'],
+  kill: ['Kill', 'Killing', () => 'Only for when Stop does not work. The database is ended at once, without time to finish. Everyone is disconnected, and what was not committed is lost. MonetDB counts it as a crash, and repairs the database at its next start.'],
   lock: ['Start maintenance for', 'Changing', (d) => 'From now on only MonetDB\'s administrator can sign in' + (d.state === 'running' ? '. Whoever is connected now stays connected' : ', and the database does not start when someone connects') + '.'],
   release: ['End maintenance for', 'Changing', () => 'Everyone with a login can sign in. The portal first checks that MonetDB\'s well-known first password was changed.']};
 function askDatabase(d, action) {
   const [verb, doing, text] = DB_ACTIONS[action];
-  $('d-ask-also').hidden = action !== 'stop' || d.maintenance; $('d-lock').checked = false;
-  confirmDatabase(d, verb + ' ' + d.name + '?', text(d), [], { start: 'Start', stop: 'Stop', lock: 'Start maintenance', release: 'End maintenance' }[action], action === 'stop' || action === 'lock', () => {
-    const lock = action === 'stop' && !d.maintenance && $('d-lock').checked; changeDatabase(d.name, lock ? ['lock', 'stop'] : [action], doing);
+  $('d-ask-also').hidden = !['stop', 'kill'].includes(action) || d.maintenance; $('d-lock').checked = false;
+  confirmDatabase(d, verb + ' ' + d.name + '?', text(d), [], { start: 'Start', stop: 'Stop', kill: 'Kill', lock: 'Start maintenance', release: 'End maintenance' }[action], ['stop', 'kill', 'lock'].includes(action), () => {
+    const lock = ['stop', 'kill'].includes(action) && !d.maintenance && $('d-lock').checked; changeDatabase(d.name, lock ? ['lock', action] : [action], doing);
   });
 }
 // Asks first. With `connected`, it also shows who would notice
-async function confirmDatabase(d, title, text, list, yes, connected, go) {
+async function confirmDatabase(d, title, text, list, yes, connected, go, typed) {
+  $('d-ask-name').hidden = !typed; $('d-name').value = ''; $('d-yes').disabled = !!typed; $('d-name').oninput = () => { $('d-yes').disabled = !!typed && $('d-name').value !== d.name; };
   const who = $('d-ask-who'), about = d.name + title; who.textContent = '';
   $('d-ask-title').textContent = title; $('d-ask-text').textContent = text; $('d-ask-list').replaceChildren(...list.map((t) => el('li', t))); message('d-ask-err', '');
   $('d-yes').textContent = yes; $('d-yes').onclick = () => { $('d-ask').close(); go(); };
@@ -71,6 +75,21 @@ async function confirmDatabase(d, title, text, list, yes, connected, go) {
     line = !n ? 'Nobody is connected now.' : (n === 1 ? '1 session is' : n + ' sessions are') + ' connected now: ' + names.slice(0, 6).join(', ') + (names.length > 6 ? ' and others' : '') + '. ' + (busy === 1 ? '1 query is' : (busy || 'No') + ' queries are') + ' running or paused.';
   } catch (e) { line = 'It is not known who is connected. ' + (e.status ? e.message : ''); }
   if ($('d-ask').dataset.about === about) who.textContent = line;
+}
+function askDelete(d) {
+  $('d-ask-also').hidden = true;
+  confirmDatabase(d, 'Delete ' + d.name + '?', 'All its data is deleted, and the portal cannot undo this. First the database starts read-only and MonetDB takes a snapshot of it. If that does not work, nothing is deleted.', [
+    'The snapshot stays on the server, on the disk that MonetDB uses for snapshots. Someone can restore it there with: monetdb snapshot restore',
+    'Settings such as the memory limit are not in a snapshot. They are written to the Audit Log.',
+    'A large database needs time, and disk space for the snapshot.'], 'Delete', false, async () => {
+    message('d-note', '');
+    try { await api('/api/databases/delete', 'POST', { database: d.name, typed: d.name }); } catch (e) { return message('d-note', d.name + ': ' + (e.status ? e.message : 'The portal service is not answering. Look at the state in a moment.')); }
+    for (;;) {
+      await refresh(); const job = nowData && (nowData.deleting || {})[d.name]; if (!me || !job) return;
+      if (job.state !== 'working') { if (page() === 'databases') message('d-note', job.error ? d.name + ': ' + job.error : d.name + ' is deleted. Its snapshot is of ' + job.snapshot + '.'); return; }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }, true);
 }
 // Settings of one database. show and read translate between MonetDB's value and the field
 const GB = 1024 ** 3, same = (v) => v;
@@ -145,7 +164,7 @@ async function changeDatabase(name, steps, doing) {
       now = await api('/api/databases/' + step, 'POST', { database: name });
       if (nowData && nowData.databases) nowData.databases.forEach((d) => { if (d.name === name) Object.assign(d, now); });
     }
-    if (steps.includes('stop') && now.state === 'running') problem = name + ' was stopped, but it runs again because someone connected. Use maintenance mode to prevent this.';
+    if ((steps.includes('stop') || steps.includes('kill')) && now.state === 'running') problem = name + ' was stopped, but it runs again because someone connected. Use maintenance mode to prevent this.';
   } catch (e) { problem = name + ': ' + (e.status ? e.message : 'The portal service is not answering. Look at the state in a moment.'); }
   delete acting[name]; if (!me) return;
   message('d-note', problem); redraw(); refresh();
@@ -491,13 +510,13 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', refused: 'Refused' };
 let auditLast = null;
 async function drawAudit(fresh) {
   let list; try { list = await api('/api/audit?search=' + encodeURIComponent($('audit-q').value) + (fresh || !auditLast ? '' : '&before=' + auditLast)); } catch (e) { return message('audit-err', e.message); }
   const made = list.map((r) => {
     const tr = el('tr'), good = r.outcome === 'succeeded';
-    const result = el('td', good ? 'Succeeded' : (r.outcome === 'refused' ? 'Refused' : 'Failed') + (r.error ? ': ' + r.error : ''), good ? '' : 'critical'), detail = el('td');
+    const result = el('td', good ? 'Succeeded' : r.outcome === 'started' ? 'Started' : (r.outcome === 'refused' ? 'Refused' : 'Failed') + (r.error ? ': ' + r.error : ''), good || r.outcome === 'started' ? '' : 'critical'), detail = el('td');
     result.style.minWidth = '130px';
     // After an action on a query, its text follows behind two spaces
     const cut = /_query$/.test(r.action) ? (r.detail || '').indexOf(')  ') : -1;

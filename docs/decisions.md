@@ -29,6 +29,8 @@
 | 2026-12-25 | The helper may read the settings of a database, and change six of them: memory limit, connections, worker threads, threads for `COPY INTO`, idle timeout and read-only. Admins only, never for `webadmin` | Decided by the owner. MonetDB needs a restart for this, so the portal shows who is connected and asks first. Settings that let queries run program code are left out |
 | 2026-12-25 | The helper may create databases. Admins only. A new database starts in maintenance mode, and the Admin chooses its administrator password, which the portal does not keep | Decided by the owner |
 | 2026-12-25 | Maintenance mode ends only if MonetDB's well-known first password no longer works | Otherwise anyone could become administrator of a new database |
+| 2026-12-25 | The helper may kill a database, and delete one that is stopped. Admins only, never `webadmin`. Deleting needs the name typed, and a new snapshot, which the helper makes itself | Decided by the owner |
+| 2026-12-25 | The database is read-only while the last snapshot is made | MonetDB cannot make one in maintenance mode, and a change after it would be lost |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 
 ## Still open

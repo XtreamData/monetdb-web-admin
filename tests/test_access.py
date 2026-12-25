@@ -1,6 +1,8 @@
 """Sign-in, roles, users and settings, with a stand-in for the database."""
 import os
 import sys
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -143,7 +145,7 @@ class Access(unittest.TestCase):
         with mock.patch.object(server.helper_client, "ask", helper):
             for who, code in ((None, 401), ("vic", 403)):
                 t = self.client(who)
-                for action in ("start", "stop", "lock", "release"):
+                for action in ("start", "stop", "lock", "release", "kill"):
                     self.assertEqual(t.post("/api/databases/" + action, json={"database": "sales"}).status_code, code)
             self.assertEqual(asked, [])
             t = self.client("ada")
@@ -153,6 +155,36 @@ class Access(unittest.TestCase):
         self.assertEqual(asked, [("database_stop", {"database": "sales"}), ("database_lock", {"database": "webadmin"})])
         self.assertEqual([(e["action"], e["outcome"], e["detail"]) for e in self.store.log if "sign" not in e["action"] and e["user"] == "ada"],
                          [("stop_database", "succeeded", "sales"), ("start_maintenance", "failed", "webadmin")])
+
+    def test_deleting_a_database(self):
+        asked, done = [], threading.Event()
+
+        def helper(do, wait=0, **details):
+            asked.append({"do": do, **details})
+            done.wait(5)
+            if details["database"] == "old":
+                raise server.helper_client.HelperError("failed", "Nothing was deleted. The disk is full.")
+            return {"snapshot": {"time": "Fri 2026-01-02 10:00:00", "size": "1.5 MiB"}, "settings": {"nclients": "20"}}
+        sales = {"database": "sales", "typed": "sales"}
+        with mock.patch.object(server.helper_client, "ask", helper), mock.patch.object(server, "DELETING", {}) as jobs:
+            for who, code in ((None, 401), ("vic", 403)):
+                self.assertEqual(self.client(who).post("/api/databases/delete", json=sales).status_code, code)
+            t = self.client("ada")
+            self.assertEqual(t.post("/api/databases/delete", json={"database": "sales", "typed": "Sales"}).status_code, 400)
+            self.assertEqual(t.post("/api/databases/delete", json={"database": "sales"}).status_code, 422)
+            self.assertEqual((asked, jobs), ([], {}))
+            self.assertEqual([t.post("/api/databases/delete", json=x).status_code for x in (sales, sales, {"database": "old", "typed": "old"})], [202, 409, 202])
+            self.assertEqual(jobs["sales"]["state"], "working")
+            done.set()
+            for _ in range(100):
+                if "working" not in [j["state"] for j in jobs.values()]:
+                    break
+                time.sleep(0.05)
+            self.assertEqual((jobs["sales"]["state"], jobs["sales"]["snapshot"], jobs["old"]["state"]), ("done", "Fri 2026-01-02 10:00:00, 1.5 MiB", "failed"))
+        self.assertEqual(asked[0], {"do": "delete", **sales})
+        self.assertEqual({(e["outcome"], e["detail"], e["error"]) for e in self.store.log if e["action"] == "delete_database"},
+                         {("started", "sales", None), ("started", "old", None), ("failed", "old", "Nothing was deleted. The disk is full."),
+                          ("succeeded", "sales: snapshot of Fri 2026-01-02 10:00:00, 1.5 MiB. Settings: nclients=20", None)})
 
     def test_creating_a_database(self):
         asked, secret = [], "correct horse 99"

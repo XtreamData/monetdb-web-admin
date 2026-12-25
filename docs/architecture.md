@@ -34,7 +34,7 @@ flowchart LR
 
 The portal must see and stop other people's queries, but must never read or change the data in their tables. MonetDB cannot give a login the first without the second: its `sysadmin` role allows everything, and it has no read-only transactions. So the powerful login is kept away from the portal.
 
-1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, turn its maintenance mode on and off, and change six of its settings, but never of `webadmin`. It can also create a database. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
+1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, turn its maintenance mode on and off, and change six of its settings, but never of `webadmin`. It can also create a database, kill one, and delete one after it made a snapshot. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
 2. **Separate Linux accounts.** The portal runs as `webadmin`, the helper as `webadmin-helper`. The portal cannot read the helper's password, change any program code, or use the `monetdb` command. Nobody can sign in with these accounts.
 3. **A test guards the list.** [`tests/test_helper.py`](../tests/test_helper.py) fails if the helper gets a new action or statement. That needs a decision first.
 4. **Passwords in query texts are hidden** before they leave the helper. The queries of the portal's own database are never shown. This looks for words such as "password" and cannot recognise every secret.
@@ -43,7 +43,7 @@ What it does not cover:
 
 - Stopping a query undoes changes that the query has not committed. That is what stopping is for.
 - Someone with root on the server can do anything, with or without the portal.
-- Deleting and restoring databases, planned for milestones 4 and 5, change data by nature. Each needs its own decision and its own safeguards.
+- Deleting a database removes its data by nature. It has its own safeguards, see [deleting a database](#deleting-a-database). Restoring, planned for milestone 5, needs its own decision.
 
 ## Query history
 
@@ -103,6 +103,7 @@ The tables are in [`sql`](../sql). `manage.py migrate` applies new files in orde
 - The helper runs `monetdb start`, `stop`, `lock` or `release` for one database. The backend allows this only to an Admin, and writes it to the audit log.
 - **Stop:** MonetDB asks the database to end and waits 60 seconds (setting `exittimeout`), then forces it. Data that was committed is safe, and is recovered at the next start.
 - **A stopped database starts again as soon as someone connects,** unless it is in maintenance mode. The helper itself never connects to a stopped database.
+- **Kill** ends the database at once (`monetdb kill`). It is only for when Stop does not work. What was not committed is lost, and MonetDB counts it as a crash.
 - **Maintenance mode** blocks new sign-ins, except of MonetDB's own administrator (`monetdb`). Whoever is connected stays connected. If the helper has no connection yet, queries and sessions of that database cannot be shown.
 - **Before maintenance mode ends,** the helper tries to sign in with the password that every new database has. If that works, maintenance mode stays on. The database must run for this check.
 
@@ -117,7 +118,21 @@ The Admin chooses the name and the password of the new database's own administra
 
 - **The password is not kept.** It goes through the portal and the helper once, over HTTPS and a local socket. MonetDB gets it as a hash, so it is in no query list, log or list of processes.
 - **The helper signs in as `monetdb` only while it creates the database.** Afterwards it cannot, because it does not know the password any more.
-- **If a step fails,** the database is stopped and stays in maintenance mode. The portal cannot delete it yet, so someone does that on the server.
+- **If a step fails,** the database is stopped and stays in maintenance mode. The portal does not delete it as long as it has the first password, so someone does that on the server.
+
+## Deleting a database
+
+An Admin can delete a database that is stopped, after typing its name. Never `webadmin`. The helper then does this:
+
+1. Turn maintenance mode on, set the database to read-only and start it.
+2. End maintenance mode, take a snapshot, and turn maintenance mode on again. MonetDB cannot take a snapshot during maintenance mode. For that time others can sign in, but nobody can change anything that would then be missing from the snapshot.
+3. Check that MonetDB lists a new snapshot that is not empty.
+4. Stop the database and delete it.
+
+- **If a step before the last one fails,** nothing is deleted, and the database gets its old settings and state back.
+- **The snapshot** is in MonetDB's snapshot folder. It holds the data, users and passwords, but not the settings. Those are in the audit log. Restore it on the server with `monetdb snapshot restore NAME@1`, and set the settings again. The portal does not try to restore it as a check.
+- **It can take hours for a large database.** It goes on when the browser is closed. Do not run `scripts/deploy.sh` meanwhile: that stops it, and can leave the database read-only.
+- **Query history** of the database stays until its normal period is over.
 
 ## Settings of a database
 

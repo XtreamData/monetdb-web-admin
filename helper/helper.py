@@ -73,14 +73,18 @@ SQL = {
 STATUS_COMMAND = ["monetdb", "status", "-l"]
 # Every command for a whole database. Its name always comes last: without a name, some of these change all databases
 MONETDB = {"create": ["monetdb", "create"], "start": ["monetdb", "start"], "stop": ["monetdb", "stop"], "lock": ["monetdb", "lock"], "release": ["monetdb", "release"],
-           "set": ["monetdb", "set"], "inherit": ["monetdb", "inherit"], "get": ["monetdb", "get", "all"]}
+           "set": ["monetdb", "set"], "inherit": ["monetdb", "inherit"], "get": ["monetdb", "get", "all"],
+           "kill": ["monetdb", "kill"], "destroy": ["monetdb", "destroy", "-f"],
+           "snapshot": ["monetdb", "snapshot", "create"], "snapshots": ["monetdb", "snapshot", "list"]}
 # What an Admin can do with one click, and the text when it makes no sense now
 DATABASE_ACTIONS = {"start": "This database is already running.", "stop": "This database is not running.",
+                    "kill": "This database is not running.",
                     "lock": "This database is already in maintenance mode.", "release": "This database is not in maintenance mode."}
 MEMORY, CORES = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"), os.cpu_count() or 1
 # The settings an Admin can change, with the lowest and highest value. None: yes or no
 SETTINGS = {"memmaxsize": (1024 ** 3, MEMORY), "nclients": (10, 2000), "nthreads": (1, 4 * CORES), "ncopyintothreads": (1, 4 * CORES),
             "idletimeout": (0, 7 * 86400), "readonly": None}
+LONG_SECONDS = 4 * 3600                       # a snapshot of a large database, and deleting it
 COMMAND_SECONDS = 180                         # stopping can take a minute, and starting longer after a crash
 LOG_COMMAND = ["monetdbd", "get", "logfile", DBFARM]            # where MonetDB writes its server log
 DATABASE_NAME = re.compile(r"[A-Za-z0-9_-]{1,255}")
@@ -585,10 +589,11 @@ def change_query(action):
 
 def monetdb(action, *words):
     """Runs one of the commands above. The last word is the name of the database."""
-    if action != "get":
+    if action not in ("get", "snapshots"):
         log.info("%s: %s", words[-1], " ".join([action, *words[:-1]]))
     try:
-        r = subprocess.run([*MONETDB[action], *words], capture_output=True, text=True, timeout=COMMAND_SECONDS, cwd="/")
+        r = subprocess.run([*MONETDB[action], *words], capture_output=True, text=True, cwd="/",
+                           timeout=LONG_SECONDS if action in ("snapshot", "destroy") else COMMAND_SECONDS)
     except subprocess.TimeoutExpired:
         raise Refused("slow", "MonetDB is still busy with this. Look at the state in a moment.") from None
     if r.returncode:
@@ -623,7 +628,7 @@ def changing(name, new=False):
             databases.logs[name].again_at = 0
 
 
-def stop(name):
+def stop(name, action="stop"):
     with databases.lock(name):                # our own connection must not start it again
         conn = databases.connections.pop(name, None)
         try:
@@ -631,7 +636,11 @@ def stop(name):
                 conn.close()
         except Exception:                     # it was broken already
             pass
-    monetdb("stop", name)
+    monetdb(action, name)
+    for _ in range(20 if action == "kill" else 0):               # MonetDB does not wait until it has ended
+        if databases.state(name)[0] != "running":
+            break
+        time.sleep(0.5)
 
 
 def check_password(name, state):
@@ -694,12 +703,12 @@ def change_database(action):
     def do(request):
         name = request.get("database")
         with changing(name) as (state, maintenance):
-            if {"start": state == "running", "stop": state != "running", "lock": maintenance, "release": not maintenance}[action]:
+            if {"start": state == "running", "stop": state != "running", "kill": state != "running", "lock": maintenance, "release": not maintenance}[action]:
                 raise Refused("gone", DATABASE_ACTIONS[action])
             if action == "release":
                 check_password(name, state)
-            if action == "stop":
-                stop(name)
+            if action in ("stop", "kill"):
+                stop(name, action)
             else:
                 monetdb(action, name)
             state, maintenance = databases.state(name)
@@ -739,6 +748,65 @@ def save_settings(name, values):
             monetdb("inherit", key, name)
         else:
             monetdb("set", f"{key}={value}", name)
+
+
+def newest_snapshot(name):
+    """(time, size) of the newest snapshot, or None. MonetDB lists the newest first, as name@1."""
+    found = re.search(rf"^{re.escape(name)}@1 +(\S.*?\d\d:\d\d:\d\d) +([\d.]+ \w+)", monetdb("snapshots", name), re.M)
+    return (found[1], found[2]) if found else None
+
+
+def do_delete(request):
+    """Takes a snapshot and then deletes the database. Without a new snapshot nothing is deleted.
+
+    MonetDB cannot take a snapshot during maintenance mode, so for a moment others can sign in.
+    The database is read-only then. Otherwise a change made just after the snapshot would be lost.
+    """
+    name = request.get("database")
+    with changing(name) as (state, maintenance):
+        if request.get("typed") != name:
+            raise Refused("invalid", "The name that was typed is not the name of this database.")
+        if state in ("running", "starting"):
+            raise Refused("running", "Stop this database first.")
+        settings = {key: value for key, (own, value) in read_settings(name).items() if own}
+        before = newest_snapshot(name)
+        if not maintenance:
+            monetdb("lock", name)
+        try:
+            monetdb("set", "readonly=yes", name)
+            monetdb("start", name)
+            check_password(name, "running")
+            monetdb("release", name)
+            try:
+                monetdb("snapshot", name)
+            finally:
+                monetdb("lock", name)
+            snapshot = newest_snapshot(name)
+            if snapshot is None or snapshot == before or snapshot[1].startswith("0.0 "):
+                raise Refused("failed", "MonetDB did not list the new snapshot.")
+            stop(name)
+            if databases.state(name) != ("stopped", True):
+                raise Refused("failed", "The database did not stay stopped.")
+        except Refused as e:
+            log.warning("%s: not deleted: %s", name, e)
+            try:
+                if databases.state(name)[0] == "running":
+                    stop(name)
+                save_settings(name, {"readonly": settings.get("readonly")})
+                if not maintenance:
+                    monetdb("release", name)
+            except Refused as again:
+                raise Refused("failed", f"Nothing was deleted. {e} But the database could not be put back as it was: {again}"
+                                        " Look at its state, and at its setting Read-only.") from None
+            raise Refused(e.code, f"Nothing was deleted. {e}") from None
+        try:
+            monetdb("destroy", name)
+        except Refused as e:
+            raise Refused("failed", f"The snapshot of {snapshot[0]} is made, but deleting did not finish: {e}") from None
+        for known in (databases.logs, databases.locks):
+            known.pop(name, None)
+        log.info("%s: deleted, with a snapshot of %s, %s", name, *snapshot)
+    return {"snapshot": {"time": snapshot[0], "size": snapshot[1]}, "settings": settings}
 
 
 def do_change_settings(request):
@@ -806,7 +874,7 @@ ACTIONS = {"status": do_status, "activity": do_activity,
            "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
            "history": do_history, "history_off": do_history_off,
            **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},
-           "create": do_create, "settings": do_settings, "change_settings": do_change_settings}
+           "create": do_create, "delete": do_delete, "settings": do_settings, "change_settings": do_change_settings}
 
 
 def answer(line):

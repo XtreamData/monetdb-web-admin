@@ -179,6 +179,11 @@ class Collector(threading.Thread):
             if self.latest and self.latest["databases"] is not None and name not in [d["name"] for d in self.latest["databases"]]:
                 self.latest = {**self.latest, "databases": self.latest["databases"] + new}
 
+    def note_gone(self, name):
+        with self.lock:
+            if self.latest and self.latest["databases"]:
+                self.latest = {**self.latest, "databases": [d for d in self.latest["databases"] if d["name"] != name]}
+
     # storing readings
     def _open(self):
         self.conn = connect()

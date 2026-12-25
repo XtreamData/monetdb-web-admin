@@ -92,10 +92,12 @@ class Helper(unittest.TestCase):
         """If this fails, someone gave the helper more power. That needs a decision, not a changed test."""
         self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off",
                                           "database_start", "database_stop", "database_lock", "database_release",
-                                          "settings", "change_settings", "create"})
+                                          "settings", "change_settings", "create",
+                                          "database_kill", "delete"})
         self.assertEqual(list(h.MONETDB.values()), [["monetdb", "create"], ["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"],
-                                                    ["monetdb", "set"], ["monetdb", "inherit"], ["monetdb", "get", "all"]])
-        self.assertEqual(set(h.DATABASE_ACTIONS), {"start", "stop", "lock", "release"})
+                                                    ["monetdb", "set"], ["monetdb", "inherit"], ["monetdb", "get", "all"], ["monetdb", "kill"],
+                                                    ["monetdb", "destroy", "-f"], ["monetdb", "snapshot", "create"], ["monetdb", "snapshot", "list"]])
+        self.assertEqual(set(h.DATABASE_ACTIONS), {"start", "stop", "kill", "lock", "release"})
         self.assertEqual(set(h.SETTINGS), {"memmaxsize", "nclients", "nthreads", "ncopyintothreads", "idletimeout", "readonly"})
         self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items()},
                          {"role": "SET", "plan": "SET", "recent": "SELECT", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
@@ -308,7 +310,7 @@ class Helper(unittest.TestCase):
             if isinstance(reply, Exception):
                 raise reply
             if not reply[0]:
-                now.update({"start": {"state": "running"}, "stop": {"state": "stopped"}, "lock": {"locked": True}, "release": {"locked": False}}[command[1]])
+                now.update({"start": {"state": "running"}, "stop": {"state": "stopped"}, "kill": {"state": "crashed"}, "lock": {"locked": True}, "release": {"locked": False}}[command[1]])
             return mock.Mock(returncode=reply[0], stdout=reply[1], stderr=reply[2])
         h.databases.status = lambda: f"{name}:\n  state: {now['state']}\n  locked: {'yes' if now['locked'] else 'no'}\nwebadmin:\n  state: running\n  locked: no\n"
         with mock.patch.object(h.subprocess, "run", run):
@@ -316,12 +318,12 @@ class Helper(unittest.TestCase):
 
     def test_start_stop_and_maintenance(self):
         for action, before, after in (("start", {"state": "stopped"}, ("running", False)), ("start", {"state": "crashed", "locked": True}, ("running", True)),
-                                      ("stop", {}, ("stopped", False)), ("lock", {}, ("running", True)), ("lock", {"state": "stopped"}, ("stopped", True)),
+                                      ("stop", {}, ("stopped", False)), ("kill", {}, ("crashed", False)), ("lock", {}, ("running", True)), ("lock", {"state": "stopped"}, ("stopped", True)),
                                       ("release", {"locked": True}, ("running", False))):
             r, ran = self.change(action, **before)
             self.assertEqual((r.get("ok"), r.get("state"), r.get("maintenance")), (True, *after), (action, r))
             self.assertEqual(ran, [["monetdb", action, "sales"]])
-        for action, before in (("start", {}), ("stop", {"state": "stopped"}), ("lock", {"locked": True}), ("release", {})):
+        for action, before in (("start", {}), ("stop", {"state": "stopped"}), ("kill", {"state": "stopped"}), ("lock", {"locked": True}), ("release", {})):
             r, ran = self.change(action, **before)
             self.assertEqual((r.get("code"), ran), ("gone", []), action)
 
@@ -436,6 +438,7 @@ class Helper(unittest.TestCase):
     def monetdb(self, state="running", locked=False, own=None, fails=lambda command: None):
         """Imitates `monetdb` for one database with settings. Returns its state and the commands that were run."""
         now, ran = {"state": state, "locked": locked, "own": dict(own or {})}, []
+        self.snapshots = ["Thu 2026-01-01 09:00:00    1.0 MiB"]
 
         def run(command, **_):
             ran.append(" ".join(command[1:]))
@@ -454,12 +457,21 @@ class Helper(unittest.TestCase):
             elif action == "set":
                 key, value = command[2].split("=")
                 now["own"][key] = value
+            elif command[1:3] == ["snapshot", "list"]:
+                out = "name       time    size\nsales2@1    Fri 2027-01-01 10:00:00    9.0 MiB\n" + "".join(
+                    f"{'sales' if not i else '     '}@{i + 1}    {x}\n" for i, x in enumerate(self.snapshots))
+            elif command[1:3] == ["snapshot", "create"]:
+                self.assertEqual((now["state"], now["locked"], now["own"].get("readonly")), ("running", False, "yes"))
+                self.snapshots.insert(0, "Fri 2026-01-02 10:00:00    1.5 MiB")
+            elif action == "destroy":
+                self.assertEqual((now["state"], now["locked"]), ("stopped", True))
+                now["state"] = None
             elif action == "inherit":
                 now["own"].pop(command[2], None)
             else:
                 now.update({"start": {"state": "running"}, "stop": {"state": "stopped"}, "lock": {"locked": True}, "release": {"locked": False}}[action])
             return mock.Mock(returncode=0, stdout=out, stderr="")
-        h.databases.status = lambda: (f"sales:\n  state: {now['state']}\n  locked: {'yes' if now['locked'] else 'no'}\n"
+        h.databases.status = lambda: ((f"sales:\n  state: {now['state']}\n  locked: {'yes' if now['locked'] else 'no'}\n" if now["state"] else "") +
                                       "webadmin:\n  state: running\n  locked: no\n")
         patch = mock.patch.object(h.subprocess, "run", run)
         patch.start()
@@ -513,6 +525,56 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.set({"nclients": "80"}, {"nclients": None})["code"], "slow")
         self.assertEqual(now, {"state": "running", "locked": False, "own": {}})
         self.assertFalse(h.databases.busy)
+
+    def delete(self, **change):
+        return self.ask(**{"do": "delete", "database": "sales", "typed": "sales", **change})
+
+    def test_deleting_a_database(self):
+        for locked in (False, True):
+            now, ran = self.monetdb(state="stopped", locked=locked, own={"nclients": "64"})
+            r = self.delete()
+            self.assertEqual((r["ok"], r["snapshot"], r["settings"]), (True, {"time": "Fri 2026-01-02 10:00:00", "size": "1.5 MiB"}, {"nclients": "64"}))
+            self.assertIsNone(now["state"])
+            self.assertEqual([x for x in ran if x != "lock sales" or not locked],
+                             ["get all sales", "snapshot list sales"] + ["lock sales"] * (not locked) + ["set readonly=yes sales", "start sales", "release sales",
+                              "snapshot create sales"] + ["lock sales"] * (not locked) + ["snapshot list sales", "stop sales", "destroy -f sales"])
+
+    def test_a_database_that_is_not_deleted(self):
+        now, ran = self.monetdb()
+        for change, code in (({}, "running"), ({"typed": "Sales"}, "invalid"), ({"typed": None}, "invalid"), ({"database": "webadmin", "typed": "webadmin"}, "protected"),
+                             ({"database": "*", "typed": "*"}, "unknown"), ({"database": "none", "typed": "none"}, "unknown")):
+            self.assertEqual(self.delete(**change)["code"], code)
+        self.assertEqual(ran, [])
+
+    def test_no_snapshot_no_deleting(self):
+        """Whatever goes wrong before the end: the database is still there, as it was."""
+        for step in ("get all", "snapshot list", "lock", "set", "start", "release", "snapshot create", "stop"):
+            for locked in (False, True):
+                if step == "lock" and locked:
+                    continue
+                failed = []
+
+                def fails(ran):
+                    if ran[-1].startswith(step) and not failed:
+                        failed.append(1)
+                        return "oh no"
+                now, ran = self.monetdb(state="stopped", locked=locked, own={"readonly": "no"}, fails=fails)
+                r = self.delete()
+                self.assertEqual((r["ok"], "oh no" in r["error"]), (False, True), step)
+                self.assertEqual(now, {"state": "stopped", "locked": locked, "own": {"readonly": "no"}}, step)
+                self.assertNotIn("destroy -f sales", ran)
+                self.assertFalse(h.databases.busy)
+        # MonetDB says it made a snapshot, but there is no new one, or an empty one
+        for listed in ([], ["Thu 2026-01-01 09:00:00    1.0 MiB"], ["Fri 2026-01-02 10:00:00    0.0 B"]):
+            now, ran = self.monetdb(state="stopped", fails=lambda ran: self.snapshots.__setitem__(slice(None), listed) if ran[-2:] == ["lock sales", "snapshot list sales"] else None)
+            r = self.delete()
+            self.assertEqual((r["code"], now["state"], now["locked"]), ("failed", "stopped", False), listed)
+            self.assertNotIn("destroy -f sales", ran)
+        # Everyone knows its password: it is not opened, not even for the snapshot
+        now, ran = self.monetdb(state="stopped", locked=True)
+        h.databases.sign_in = mock.Mock()
+        self.assertEqual(self.delete()["code"], "first_password")
+        self.assertFalse({"release sales", "destroy -f sales"} & set(ran))
 
     def test_no_new_connection_every_second_after_a_problem(self):
         NOW.clear()

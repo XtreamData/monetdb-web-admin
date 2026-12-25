@@ -382,7 +382,7 @@ def now(_=Depends(viewer)):
     with collector.lock:
         waiting = len(collector.waiting)
     return {"server": c.SERVER_NAME, "cores": c.CORES, "dbfarm": c.DBFARM, "at": iso(r["at"]),
-            "host": r["host"], "alerts": [{**x, "raised_at": iso(x["raised_at"])} for x in alerts.now()], "databases": r["databases"], "status_error": collector.status_error,
+            "host": r["host"], "alerts": [{**x, "raised_at": iso(x["raised_at"])} for x in alerts.now()], "databases": r["databases"], "deleting": dict(DELETING), "status_error": collector.status_error,
             "certificate_days": (CERTIFICATE_ENDS - c.utcnow()).days if CERTIFICATE_ENDS else None,
             "store": {"error": collector.store_error, "last": iso(collector.last_stored), "waiting": waiting}}
 
@@ -463,7 +463,8 @@ def change_query(action: Literal["pause", "resume", "stop"], body: QueryAction, 
 
 # --- whole databases (Admin only) ---------------------------------------------------------------
 
-DATABASE_ACTIONS = {"start": "start_database", "stop": "stop_database", "lock": "start_maintenance", "release": "end_maintenance"}
+DELETING = {}                                 # per database: how deleting it goes, or went
+DATABASE_ACTIONS = {"kill": "kill_database", "start": "start_database", "stop": "stop_database", "lock": "start_maintenance", "release": "end_maintenance"}
 
 
 class DatabaseAction(Body):
@@ -501,8 +502,50 @@ def create_database(body: NewDatabase, request: Request, me=Depends(admin)):
     return {"monitored": made["monitored"]}
 
 
+class DeleteDatabase(Body):
+    database: str = Field(max_length=255)
+    typed: str = Field(max_length=255)
+
+
+@app.post("/api/databases/delete", status_code=202)
+def delete_database(body: DeleteDatabase, request: Request, me=Depends(admin)):
+    """Only starts it, because a snapshot can take hours. /api/now shows how it goes."""
+    name, user = body.database, me["user_name"]
+    if body.typed != name:
+        raise HTTPException(400, "Type the name of the database exactly.")
+    if DELETING.get(name, {}).get("state") == "working":
+        raise HTTPException(409, "This database is being deleted already.")
+    entry = dict(action="delete_database", address=address(request))
+    DELETING[name] = {"state": "working", "error": None, "snapshot": None}
+    auth.note(a.entry(user, outcome="started", detail=name, **entry))
+
+    def work():
+        try:
+            done = helper_client.ask("delete", wait=10 * 3600, database=name, typed=body.typed)
+            snapshot = f"{done['snapshot']['time']}, {done['snapshot']['size']}"
+            detail = f"{name}: snapshot of {snapshot}. Settings: " + (", ".join(f"{k}={v}" for k, v in done["settings"].items()) or "all default")
+            auth.note(a.entry(user, detail=detail[:4000], **entry))
+            collector.note_gone(name)
+            DELETING[name] = {"state": "done", "error": None, "snapshot": snapshot}
+        except Exception as e:
+            if not isinstance(e, helper_client.HelperError):
+                log.exception("deleting %s", name)
+            DELETING[name] = {"state": "failed", "error": str(e), "snapshot": None}
+            auth.note(a.entry(user, outcome="failed", detail=name, error=str(e), **entry))
+            return
+        rule = queries.rules.get(name)
+        if rule and rule["enabled"]:          # nothing left to collect
+            try:
+                store.save_query_log_rule(name, False, rule["minimum_ms"], user)
+                queries.load()
+            except Exception as e:
+                log.warning("cannot switch off collecting for %s: %s", name, e)
+    threading.Thread(target=work, name="delete " + name, daemon=True).start()
+    return {}
+
+
 @app.post("/api/databases/{action}")
-def change_database(action: Literal["start", "stop", "lock", "release"], body: DatabaseAction, request: Request, me=Depends(admin)):
+def change_database(action: Literal["start", "stop", "lock", "release", "kill"], body: DatabaseAction, request: Request, me=Depends(admin)):
     entry = dict(action=DATABASE_ACTIONS[action], detail=body.database, address=address(request))
     try:
         # A little longer than the helper waits for MonetDB
