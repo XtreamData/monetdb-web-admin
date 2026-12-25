@@ -192,6 +192,14 @@ class Access(unittest.TestCase):
                          {("started", "sales", None), ("started", "old", None), ("failed", "old", "Nothing was deleted. The disk is full."),
                           ("succeeded", "sales: snapshot of Fri 2026-01-02 10:00:00, 1.5 MiB. Settings: nclients=20", None)})
 
+    def test_settings_of_the_server(self):
+        t = self.client("ada")
+        with mock.patch.object(server.helper_client, "ask", lambda do, **_: {"passphrase": False, "settings": {}}):
+            with mock.patch.object(store, "monetdb_version", lambda: "11.55.11 (Dec2025-SP5)"):
+                self.assertEqual(t.get("/api/server-settings").json()["version"], "11.55.11 (Dec2025-SP5)")
+            with mock.patch.object(store, "monetdb_version", side_effect=OSError("down")):
+                self.assertEqual(t.get("/api/server-settings").json(), {"passphrase": False, "settings": {}, "version": None})
+
     def test_creating_a_database(self):
         asked, secret = [], "correct horse 99"
 

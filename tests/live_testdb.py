@@ -31,6 +31,7 @@ def clean():
 store.migrate()
 store.migrate()                               # a second time must change nothing
 clean()
+assert store.monetdb_version()[:1].isdigit(), store.monetdb_version()
 try:
     odd = "it's \\ 100% _odd_ ü"
     store.add_user(NAME, odd, "viewer", a.hash_password("a long password"), True, a.entry(NAME, "create_user", detail=odd))

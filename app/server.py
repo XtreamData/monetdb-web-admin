@@ -368,7 +368,13 @@ def settings_preview(days: int, _=Depends(admin)):
 
 @app.get("/api/server-settings")
 def server_settings(_=Depends(admin)):
-    return ask_helper("server")
+    found = ask_helper("server")
+    try:
+        found["version"] = store.monetdb_version()
+    except Exception as e:                    # show the rest
+        log.warning("cannot read the version of MonetDB: %s", e)
+        found["version"] = None
+    return found
 
 
 @app.put("/api/settings")

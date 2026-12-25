@@ -562,8 +562,8 @@ def do_server(_):
         log.warning("cannot read the server settings: %s", r.stderr.strip()[:300])
         raise Refused("failed", "MonetDB does not give its settings.")
     found = {key: value.strip() for key, value in found.items()}
-    version = re.search(r"\] (.+) is serving", found.get("status", ""))
-    return {"version": version[1] if version else None, "passphrase": found.get("passphrase", "<unset>") != "<unset>",
+    # Not its version: MonetDB finds that only when it can write in the database farm, and this service cannot write anywhere
+    return {"passphrase": found.get("passphrase", "<unset>") != "<unset>",
             "settings": {key: None if found.get(key) in (None, "<unset>") else found[key] for key in SERVER_SETTINGS}}
 
 

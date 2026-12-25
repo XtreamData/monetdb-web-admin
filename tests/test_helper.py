@@ -488,7 +488,7 @@ class Helper(unittest.TestCase):
         with mock.patch.object(h.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=text, stderr="")) as run:
             r = self.ask(do="server", listenaddr="all")
         self.assertEqual(run.call_args[0][0], h.SERVER_COMMAND)
-        self.assertEqual((r["version"], r["passphrase"], set(r["settings"])), ("11.55.11 (Dec2025-SP5)", True, set(h.SERVER_SETTINGS)))
+        self.assertEqual((r["passphrase"], set(r["settings"])), (True, set(h.SERVER_SETTINGS)))
         self.assertEqual([r["settings"][k] for k in ("port", "snapshotdir", "logfile", "discovery")], ["50000", None, "/a b/x.log", None])
         self.assertNotIn("SHA512", str(r))
         for bad in (mock.Mock(returncode=1, stdout="", stderr="no"), mock.Mock(returncode=0, stdout="", stderr="")):

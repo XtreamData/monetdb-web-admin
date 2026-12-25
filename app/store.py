@@ -115,6 +115,14 @@ def settings():
         return dict(cur.fetchall())
 
 
+def monetdb_version():
+    """The version that runs now, such as 11.55.11 (Dec2025-SP5)."""
+    with transaction() as cur:
+        cur.execute("SELECT name, value FROM sys.environment WHERE name IN ('monet_version', 'monet_release')")
+        found = dict(cur.fetchall())
+    return found["monet_version"] + (f" ({found['monet_release']})" if found.get("monet_release") else "")
+
+
 def save_setting(name, value, user, audit=None):
     with transaction() as cur:
         if not cur.execute("UPDATE webadmin.portal_settings SET setting_value = %s, changed_at = %s, changed_by = %s"
