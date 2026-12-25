@@ -458,8 +458,6 @@ def change_query(action: Literal["pause", "resume", "stop"], body: QueryAction, 
         raise
     auth.note(a.entry(me["user_name"], f"{action}_query", detail=f"{what}  {done['query'] or ''}"[:4000],
                       address=address(request)))
-    if action == "stop":
-        queries.add_stopped(body.database, body.tag, body.user, body.started, done["query"])
 
 
 @app.get("/api/query-log")
@@ -506,18 +504,72 @@ def change_query_log(body: QueryLogRule, request: Request, me=Depends(admin)):
     queries.state.pop(body.database, None)
 
 
-@app.get("/api/query-history")
-def query_history(database: str = "", user: str = "", search: str = "", hours: int = 24, minimum_ms: int = 0,
-                  slowest: bool = False, offset: int = 0, _=Depends(viewer)):
-    if not (0 <= hours <= 87600 and 0 <= minimum_ms <= 86400000 and 0 <= offset <= 100000):
-        raise HTTPException(400, "Choose other limits.")
-    since = c.utcnow() - dt.timedelta(hours=hours) if hours else None
+STEPS = (60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 86400, 7 * 86400, 30 * 86400)
+MOST_STEPS = 61
+
+
+def moment(text, name):
     try:
-        rows = store.find_queries(database[:255], user.strip()[:255], search.strip()[:500], since, minimum_ms, slowest, offset, 51)
+        t = dt.datetime.fromisoformat(text)
+        return t.astimezone(dt.timezone.utc).replace(tzinfo=None, microsecond=0) if t.tzinfo else None
+    except (ValueError, OverflowError):
+        raise HTTPException(400, f"The {name} of the period is not a valid time.") from None
+
+
+def chosen_queries(database: str = "", user: str = "", session: int | None = None, search: str = "", outcome: str = "",
+                   hours: int = 24, start: str = "", end: str = "", minimum_ms: int = 0):
+    """The filters of the query history. The list and the numbers above it use the same ones."""
+    if not (0 <= hours <= 87600 and 0 <= minimum_ms <= 86400000 and (session is None or 0 <= session < 2 ** 31)
+            and outcome in ("", "finished", "stopped", "failed")):
+        raise HTTPException(400, "Choose other limits.")
+    if start or end:
+        since, until = moment(start, "start"), moment(end, "end")
+        if since is None or until is None or since >= until:
+            raise HTTPException(400, "Choose a period that ends after it starts.")
+    else:
+        since, until = c.utcnow() - dt.timedelta(hours=hours) if hours else None, None
+    return {"database": database[:255], "user": user.strip()[:255], "session": session, "search": search.strip()[:500],
+            "outcome": outcome, "since": since, "until": until, "minimum_ms": minimum_ms}
+
+
+@app.get("/api/query-history")
+def query_history(chosen=Depends(chosen_queries), slowest: bool = False, offset: int = 0, _=Depends(viewer)):
+    if not 0 <= offset <= 100000:
+        raise HTTPException(400, "Choose other limits.")
+    try:
+        rows = store.find_queries(slowest, offset, 51, **chosen)
     except Exception:
         log.exception("cannot read query history")
         raise HTTPException(503, "The query history is not reachable.") from None
     return {"more": len(rows) > 50, "queries": [{**r, "started": iso(r["started"])} for r in rows[:50]]}
+
+
+@app.get("/api/query-history/numbers")
+def query_numbers(chosen=Depends(chosen_queries), _=Depends(viewer)):
+    """How many queries and sessions there were, over time."""
+    try:
+        end = chosen["until"] or c.utcnow()
+        since = chosen["since"] or store.first_query(**chosen) or end - dt.timedelta(hours=1)
+        length = max(60, (end - since).total_seconds())
+        step = next((s for s in STEPS if length / s <= MOST_STEPS - 1), None) or STEPS[-1] * -(-length // (STEPS[-1] * (MOST_STEPS - 1)))
+        midnight = dt.datetime(2000, 1, 3)    # a Monday, so that steps begin at whole hours, days or weeks
+        start = midnight + dt.timedelta(seconds=(since - midnight).total_seconds() // step * step)
+        queries, sessions, all_sessions = store.count_queries(start, int(step), **chosen)
+    except Exception:
+        log.exception("cannot count the query history")
+        raise HTTPException(503, "The query history is not reachable.") from None
+    count = int((end - start).total_seconds() // step) + 1
+    out = {k: [0] * count for k in ("queries", "sessions", "stopped", "failed")}
+    for n, outcome, number in queries:
+        if 0 <= n < count:
+            out["queries"][n] += number
+            if outcome in ("stopped", "failed"):
+                out[outcome][n] += number
+    for n, number in sessions:
+        if 0 <= n < count:
+            out["sessions"][n] = number
+    return {"start": iso(start), "step": int(step), **out,
+            "totals": {"sessions": all_sessions, **{k: sum(out[k]) for k in ("queries", "stopped", "failed")}}}
 
 
 # --- alerts (Viewer looks, Admin changes the rules) -----------------------------------------

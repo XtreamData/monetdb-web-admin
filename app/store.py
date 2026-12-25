@@ -196,26 +196,65 @@ def add_queries(rows):
             return
         cur.executemany("INSERT INTO webadmin.query_history (database_id, query_id, query_owner, started_at, stopped_at,"
                         " query_text, optimizer_pipe, optimize_usec, run_usec, ship_usec, result_tuples, cpu_pct, io_wait_pct,"
-                        " outcome) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+                        " outcome, session_id, session_login)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
 
 
-def find_queries(database=None, user=None, search=None, since=None, minimum_ms=0, slowest=False, offset=0, limit=50):
-    where, args = ["q.run_usec + q.ship_usec >= %s"], [minimum_ms * 1000]
-    for test, value in (("d.database_name = %s", database), ("q.query_owner = %s", user), ("q.started_at >= %s", since)):
-        if value:
+TOOK = "coalesce(q.run_usec, 0) + coalesce(q.ship_usec, 0)"
+FROM_HISTORY = " FROM webadmin.query_history q JOIN webadmin.monitored_databases d ON d.database_id = q.database_id"
+
+
+def query_filter(database=None, user=None, session=None, search=None, outcome=None, since=None, until=None, minimum_ms=0):
+    where, args = ["q.started_at IS NOT NULL"], []
+    for test, value in (("d.database_name = %s", database), ("q.query_owner = %s", user), ("q.session_id = %s", session),
+                        ("q.started_at >= %s", since), ("q.started_at < %s", until), (TOOK + " >= %s", minimum_ms * 1000 or None)):
+        if value is not None and value != "":
             where.append(test)
             args.append(value)
     if search:
         where.append("lower(q.query_text) LIKE %s ESCAPE '|'")
         args.append("%" + search.lower().replace("|", "||").replace("%", "|%").replace("_", "|_") + "%")
-    order = "q.run_usec + q.ship_usec DESC, q.started_at DESC" if slowest else "q.started_at DESC, q.query_id DESC"
+    if outcome == "finished":
+        where.append("q.outcome IS NULL")
+    elif outcome:
+        where.append("q.outcome = %s")
+        args.append(outcome)
+    return " WHERE " + " AND ".join(where), args
+
+
+def find_queries(slowest=False, offset=0, limit=50, **chosen):
+    where, args = query_filter(**chosen)
+    order = TOOK + " DESC, q.started_at DESC" if slowest else "q.started_at DESC, q.query_id DESC"
     with transaction() as cur:
-        cur.execute("SELECT d.database_name, q.query_owner, q.started_at, q.query_text, q.optimize_usec, q.run_usec,"
-                    " q.ship_usec, q.result_tuples, q.cpu_pct, q.io_wait_pct, q.outcome FROM webadmin.query_history q"
-                    " JOIN webadmin.monitored_databases d ON d.database_id = q.database_id"
-                    f" WHERE {' AND '.join(where)} ORDER BY {order} LIMIT {int(limit)} OFFSET {int(offset)}", tuple(args))
-        keys = ("database", "user", "started", "query", "optimize_us", "run_us", "ship_us", "tuples", "cpu", "io", "outcome")
+        cur.execute("SELECT d.database_name, q.session_id, q.query_owner, q.started_at, q.query_text, q.optimize_usec, q.run_usec,"
+                    " q.ship_usec, q.result_tuples, q.cpu_pct, q.io_wait_pct, q.outcome" + FROM_HISTORY + where
+                    + f" ORDER BY {order} LIMIT {int(limit)} OFFSET {int(offset)}", tuple(args))
+        keys = ("database", "session", "user", "started", "query", "optimize_us", "run_us", "ship_us", "tuples", "cpu", "io", "outcome")
         return [dict(zip(keys, r)) for r in cur.fetchall()]
+
+
+def first_query(**chosen):
+    where, args = query_filter(**chosen)
+    with transaction() as cur:
+        cur.execute("SELECT min(q.started_at)" + FROM_HISTORY + where, tuple(args))
+        return cur.fetchone()[0]
+
+
+def count_queries(start, step, **chosen):
+    """Counts per step of so many seconds from start: [(step number, outcome, queries)], [(step number, sessions)], sessions."""
+    where, args = query_filter(**chosen)
+    # Both moments get the same time zone here, so it makes no difference to their distance
+    number = f"(sys.epoch(q.started_at) - sys.epoch(CAST(%s AS TIMESTAMP))) / {int(step)}"
+    session = "q.database_id AS d, q.session_id AS s, q.session_login AS l" + FROM_HISTORY + where + " AND q.session_id IS NOT NULL"
+    moment = start.strftime("%Y-%m-%d %H:%M:%S")
+    with transaction() as cur:
+        cur.execute(f"SELECT t.n, t.o, count(*) FROM (SELECT {number} AS n, q.outcome AS o" + FROM_HISTORY + where
+                    + ") AS t GROUP BY t.n, t.o", (moment, *args))
+        queries = cur.fetchall()
+        cur.execute(f"SELECT t.n, count(*) FROM (SELECT DISTINCT {number} AS n, " + session + ") AS t GROUP BY t.n", (moment, *args))
+        sessions = cur.fetchall()
+        cur.execute("SELECT count(*) FROM (SELECT DISTINCT " + session + ") AS t", tuple(args))
+        return queries, sessions, cur.fetchone()[0]
 
 
 def remove_queries_older_than(moment):

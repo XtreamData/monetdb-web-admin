@@ -2,7 +2,7 @@
 
   /opt/monetdb-web-admin/venv/bin/python load_test.py
 
-1,000 queries over 20 sessions: 40 take 12 seconds or more, the others less than a second.
+1,000 queries over 20 sessions: 40 take 12 seconds or more, 20 fail on purpose, the others take less than a second.
 See --help to change this. It asks once for the password of MonetDB's administrator, to make four
 users for the test. Their sessions run the queries, and the users are removed at the end.
 
@@ -57,6 +57,11 @@ def fast_query():
         f"SELECT count(*) FROM {numbers(n // 4)} WHERE cast(\"value\" AS varchar(20)) LIKE '%{k}%'",
         f'SELECT count(*) FROM {numbers(n)} AS a JOIN {numbers(n // 2)} AS b ON a."value" = b."value" * {k}',
     ])
+
+
+def failing_query():
+    """Divides by zero, but only while it runs."""
+    return f'SELECT sum(100 / ("value" - {random.randint(1, 900)})) AS total FROM {numbers(1000)}'
 
 
 def data_disk():
@@ -151,19 +156,20 @@ class Test:
             self.running[kind] += 1
         try:
             cur = conn.cursor()
-            cur.execute(long_query(self.long_numbers) if kind == "long" else fast_query())
+            cur.execute(long_query(self.long_numbers) if kind == "long" else failing_query() if kind == "failing" else fast_query())
             cur.fetchall()
         except Exception as e:
-            outcome = "stopped" if "stop signal" in str(e) or self.stop.is_set() else "failed"
+            outcome = "stopped" if "stop signal" in str(e) or self.stop.is_set() else "failed on purpose" if kind == "failing" else "failed"
             with self.lock:
                 self.examples.setdefault(outcome, str(e).strip())
-            if not isinstance(e, pymonetdb.Error) or isinstance(e, pymonetdb.OperationalError) and "stop signal" not in str(e):
+            expected = "stop signal" in str(e) or "division by zero" in str(e)
+            if not isinstance(e, pymonetdb.Error) or isinstance(e, pymonetdb.OperationalError) and not expected:
                 conn.close()                  # the connection may be gone, so the next query makes a new one
                 conn = None
         with self.lock:
             self.running[kind] -= 1
             self.results[outcome] += 1
-            if outcome == "finished":
+            if outcome == "finished" and kind in self.times:
                 self.times[kind].append(time.monotonic() - start)
         return conn
 
@@ -184,7 +190,7 @@ class Test:
 
     def go(self):
         o = self.o
-        plan = ["long"] * o.long + ["fast"] * (o.queries - o.long)
+        plan = ["long"] * o.long + ["failing"] * o.failing + ["fast"] * (o.queries - o.long - o.failing)
         random.shuffle(plan)
         threads = [threading.Thread(target=self.session, args=(i, plan[i::o.sessions]), daemon=True) for i in range(o.sessions)]
         disk = data_disk()
@@ -207,7 +213,7 @@ class Test:
             if time.monotonic() - shown >= 5:
                 shown = time.monotonic()
                 with self.lock:
-                    print(f"{shown - start:5.0f} s  done {self.results['finished'] + self.results['stopped'] + self.results['failed']:5} of {o.queries}"
+                    print(f"{shown - start:5.0f} s  done {sum(self.results.values()) - self.results['session failed']:5} of {o.queries}"
                           f"   running now: {self.running['long']} long, {self.running['fast']} fast", flush=True)
         self.report(time.monotonic() - start)
 
@@ -216,6 +222,7 @@ class Test:
         if self.reason:
             print(f"The test ended early. {self.reason}")
         print(f"Finished {self.results['finished']}, stopped {self.results['stopped']}, failed {self.results['failed']},"
+              f" failed on purpose {self.results['failed on purpose']},"
               f" in {seconds / 60:.1f} minutes. Sessions: {self.connected}.")
         for kind, times in self.times.items():
             if times:
@@ -223,8 +230,7 @@ class Test:
         for outcome in ("failed", "session failed"):
             if self.results[outcome]:
                 print(f"  {outcome.capitalize()}: {self.results[outcome]}. The first message: {self.examples[outcome]}")
-        slow = sum(t >= 0.1 for kind in self.times.values() for t in kind)
-        print(f"About {slow} queries took 100 ms or longer. In two minutes, look for them in Query history. Fill in one user, such as load_report.")
+        print("In two minutes, look for them in Query history. Fill in one user, such as load_report.")
 
 
 def main():
@@ -232,11 +238,12 @@ def main():
     p.add_argument("--queries", type=int, default=1000)
     p.add_argument("--sessions", type=int, default=20)
     p.add_argument("--long", type=int, default=40, help="how many of the queries are long (default 40)")
+    p.add_argument("--failing", type=int, default=20, help="how many fail on purpose (default 20)")
     p.add_argument("--long-seconds", type=float, default=12, help="how long those take at least (default 12)")
     p.add_argument("--long-at-once", type=int, default=3, help="how many long ones run at the same time (default 3)")
     p.add_argument("--pause", type=float, default=1.0, help="average seconds between the queries of a session (default 1)")
     o = p.parse_args()
-    if not (1 <= o.sessions <= 40 and 0 <= o.long <= o.queries <= 100000 and 1 <= o.long_at_once <= 10 and o.sessions <= o.queries
+    if not (1 <= o.sessions <= 40 and 0 <= o.long and 0 <= o.failing and o.long + o.failing <= o.queries <= 100000 and 1 <= o.long_at_once <= 10 and o.sessions <= o.queries
             and 1 <= o.long_seconds <= 300 and 0 <= o.pause <= 60):
         sys.exit("Use at most 40 sessions, 10 long queries at once, 300 seconds and 100000 queries, and at least one query per session.")
     try:

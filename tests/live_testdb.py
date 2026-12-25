@@ -66,17 +66,24 @@ try:
         cur.execute("SELECT database_id FROM webadmin.monitored_databases WHERE database_name = %s", (NAME,))
         i = cur.fetchone()[0]
     now, old = c.utcnow(), dt.datetime(2001, 1, 1, 0, 0, 0, 250000)
-    store.add_queries([(i, 1, NAME, now, now, odd, "default_pipe", 10, 5000000, 20, 7, 90, None, None),
-                       (i, 2, NAME, old, None, "select 2", None, None, 9000000, 0, None, None, None, "stopped")])
-    got = store.find_queries(user=NAME, slowest=True)
-    assert [(q["run_us"], q["outcome"]) for q in got] == [(9000000, "stopped"), (5000000, None)] and got[0]["started"] == old and got[1]["query"] == odd, got
-    assert len(store.find_queries(NAME, NAME, "100% _ODD_", now - dt.timedelta(hours=1), 5000)) == 1
-    assert not store.find_queries(NAME, minimum_ms=10000) and len(store.find_queries(NAME, limit=1, offset=1)) == 1
-    store.add_queries([(i, 1, NAME, now, now, "again", None, 1, 1, 1, 1, 1, 1, None)])
-    assert len(store.find_queries(NAME)) == 2, "a query was stored twice"
+    store.add_queries([(i, 1, NAME, now, now, odd, "default_pipe", 10, 5000000, 20, 7, 90, None, None, 3, now),
+                       (i, 2, NAME, old, None, "select 2", None, None, 9000000, 0, None, None, None, "stopped", 3, old),
+                       (i, 3, NAME, now, now, "select 1/0", None, None, None, 0, None, None, None, "failed", 4, None)])
+    got = store.find_queries(True, user=NAME)
+    assert [(q["run_us"], q["outcome"]) for q in got] == [(9000000, "stopped"), (5000000, None), (None, "failed")] and got[0]["started"] == old and got[1]["query"] == odd, got
+    assert len(store.find_queries(database=NAME, user=NAME, search="100% _ODD_", since=now - dt.timedelta(hours=1), minimum_ms=5000)) == 1
+    assert not store.find_queries(database=NAME, minimum_ms=10000) and len(store.find_queries(database=NAME, limit=1, offset=1)) == 1
+    assert [q["session"] for q in store.find_queries(database=NAME, outcome="failed")] == [4]
+    assert len(store.find_queries(database=NAME, session=3)) == 2 and len(store.find_queries(database=NAME, outcome="finished", until=now)) == 0
+    assert store.first_query(database=NAME) == old and store.first_query(database=NAME, session=99) is None
+    ten_minutes_ago = now - dt.timedelta(minutes=10)
+    counted = store.count_queries(ten_minutes_ago, 60, database=NAME, user=NAME, since=ten_minutes_ago)
+    assert (sorted(counted[0], key=str), counted[1:]) == ([(10, "failed", 1), (10, None, 1)], ([(10, 2)], 2)), counted
+    store.add_queries([(i, 1, NAME, now, now, "again", None, 1, 1, 1, 1, 1, 1, None, 3, now)])
+    assert len(store.find_queries(database=NAME)) == 3, "a query was stored twice"
     assert store.query_history_older_than(dt.datetime(2002, 1, 1)) == 1
     assert store.remove_queries_older_than(dt.datetime(2002, 1, 1)) == 1
-    assert len(store.find_queries(NAME)) == 1
+    assert len(store.find_queries(database=NAME)) == 2
 
     rules = store.alert_rules()
     assert set(rules) == {"long_query_minutes", "disk_free_pct", "disk_growth_gb", "memory_used_pct", "database_crashed"}, rules

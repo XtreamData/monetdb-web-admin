@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'alerts', 'queries', 'history', 'resources', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
+const PAGES = ['overview', 'alerts', 'queries', 'history', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -48,7 +48,6 @@ function attention(n) {
   $('a-now').replaceChildren(...(list.length ? list.map(line) : [none()]));
   $('nav-alerts').hidden = !list.length; $('nav-alerts').textContent = list.length; document.title = (list.length ? '(' + list.length + ') ' : '') + 'MonetDB Web Admin';
 }
-function kpi(name, value, extra) { const d = el('div'); d.append(el('span', name), el('b', value), ' ', el('i', extra)); return d; }
 function drawNow(n) {
   const h = n.host, dbs = n.databases || [];
   $('m-server').textContent = 'Server ' + n.server;
@@ -56,16 +55,12 @@ function drawNow(n) {
   $('dbfarm').textContent = n.dbfarm;
   $('host-line').textContent = n.server + ', ' + n.cores + ' cores, ' + size(h.memory_total) + ' memory';
   attention(n);
-  $('kpis').replaceChildren(
-    kpi('Databases running', n.databases ? String(dbs.filter((d) => d.state === 'running').length) : 'Unknown', n.databases ? 'of ' + dbs.length : ''),
-    kpi('CPU load', h.cpu_pct + '%', 'of ' + n.cores + ' cores'),
-    kpi('Memory in use', Math.round(100 * h.memory_used / h.memory_total) + '%', 'of ' + size(h.memory_total)),
-    kpi('Free on data disk', size(h.disk_free), 'of ' + size(h.disk_total)));
+  $('db-count').textContent = n.databases ? dbs.filter((d) => d.state === 'running').length + ' of ' + dbs.length + ' running' : 'Their status is unknown.';
   rows($('db-short'), dbs, (d) => [state(d), d.uptime || 'None', pct(d.cpu_pct), size(d.resident)]);
   rows($('db-long'), dbs, (d) => [state(d), d.last_start || 'Never', String(d.starts), String(d.crashes), d.pid ? String(d.pid) : 'None', d.threads ? String(d.threads) : 'None', size(d.resident), size(d.mapped)]);
 }
 
-function chart(name, col, top, topLabel, fmt, data) {
+function chart(name, col, top, topLabel, fmt, data, total) {
   const pts = data.points.map((p) => [p[0], p[col]]).filter((p) => p[1] != null);
   const card = el('div', undefined, 'card'), head = el('h2', name), val = el('div', '', 'val'), at = el('div', '', 'small quiet');
   const plot = el('div', undefined, 'plot'), y = el('div', undefined, 'y'), right = el('div'); right.style.cssText = 'flex:1;min-width:0';
@@ -85,7 +80,7 @@ function chart(name, col, top, topLabel, fmt, data) {
     svg.append(fill, path);
   });
   const span = new Date(data.end) - new Date(data.start);
-  const show = (p) => { val.textContent = p ? fmt(p[1]) : 'No readings yet'; at.textContent = p ? when(+new Date(data.start) + p[0] * span) : ''; };
+  const show = (p) => { val.textContent = p ? fmt(p[1]) : 'No readings yet'; at.textContent = p ? total + ', ' + when(+new Date(data.start) + p[0] * span) : ''; };
   const newest = pts[pts.length - 1]; show(newest);
   svg.setAttribute('aria-label', name + (newest ? ', latest ' + fmt(newest[1]) : ', no readings yet'));
   area.addEventListener('pointermove', (e) => {
@@ -101,10 +96,10 @@ async function drawHistory() {
   $('hist-note').hidden = !d.error; $('hist-note').textContent = d.error || '';
   const cpu = top(1), io = top(2);
   $('charts').replaceChildren(
-    chart('CPU load', 1, cpu, cpu + '%', (v) => v.toFixed(1) + '%', d),
-    chart('I/O wait', 2, io, io + '%', (v) => v.toFixed(1) + '%', d),
-    chart('Memory in use', 3, h.memory_total, size(h.memory_total), size, d),
-    chart('Data disk in use', 4, h.disk_total, size(h.disk_total), size, d));
+    chart('CPU load', 1, cpu, cpu + '%', (v) => v.toFixed(1) + '%', d, 'of ' + nowData.cores + ' cores'),
+    chart('I/O wait', 2, io, io + '%', (v) => v.toFixed(1) + '%', d, 'of the time'),
+    chart('Memory in use', 3, h.memory_total, size(h.memory_total), size, d, 'of ' + size(h.memory_total)),
+    chart('Data disk in use', 4, h.disk_total, size(h.disk_total), size, d, 'of ' + size(h.disk_total) + ', ' + size(h.disk_free) + ' free now'));
 }
 const span = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); if (s < 60) return s + ' s'; const m = Math.floor(s / 60); return m < 60 ? m + ' min ' + s % 60 + ' s' : Math.floor(m / 60) + ' h ' + m % 60 + ' min'; };
 function queryText(text) {
@@ -130,8 +125,8 @@ async function drawQueries() {
     message('q-note', ''); $('q-body').hidden = false; $('q-sub').textContent = 'Read at ' + new Date(d.now).toLocaleTimeString();
     const active = d.queries.filter((q) => q.status === 'running' || q.status === 'paused' || q.status === 'stopping').sort((x, y) => x.started < y.started ? -1 : 1);
     const done = d.queries.filter((q) => q.finished).sort((x, y) => x.tag > y.tag ? -1 : 1).slice(0, 20), admin = me.role === 'admin';
-    fill('q-active', active, admin ? 8 : 7, 'No queries are running.', (q) => {
-      const row = [q.tag, q.user, el('span', q.status[0].toUpperCase() + q.status.slice(1), q.status === 'running' ? 'good' : 'warning'), span(new Date(d.now) - new Date(q.started)), q.workers, q.memory_mb + ' MB', queryText(q.query)];
+    fill('q-active', active, admin ? 9 : 8, 'No queries are running.', (q) => {
+      const row = [q.tag, q.session, q.user, el('span', q.status[0].toUpperCase() + q.status.slice(1), q.status === 'running' ? 'good' : 'warning'), span(new Date(d.now) - new Date(q.started)), q.workers, q.memory_mb + ' MB', queryText(q.query)];
       if (admin) {
         const acts = el('div', undefined, 'acts');
         const add = (action, label, cls) => { const b = el('button', label, 'btn' + cls); b.type = 'button'; b.setAttribute('aria-label', label + ' query ' + q.tag); b.addEventListener('click', () => askAbout(db, q, action, label)); acts.append(b); };
@@ -145,7 +140,7 @@ async function drawQueries() {
       if (s.worker_limit > 0) lim.push(s.worker_limit + ' workers'); if (s.memory_limit_mb > 0) lim.push(s.memory_limit_mb + ' MB');
       return [s.session, s.user, s.application || 'Unknown', s.host || 'Unknown', when(s.login), s.idle ? span(new Date(d.now) - new Date(s.idle)) : 'Active', lim.join(', ') || 'None'];
     });
-    fill('q-done', done, 5, 'Nothing yet.', (q) => [new Date(q.finished).toLocaleTimeString(), q.user, q.status[0].toUpperCase() + q.status.slice(1), span(new Date(q.finished) - new Date(q.started)), queryText(q.query)]);
+    fill('q-done', done, 6, 'Nothing yet.', (q) => [new Date(q.finished).toLocaleTimeString(), q.session, q.user, q.status === 'aborted' ? 'Stopped' : 'Ended', span(new Date(q.finished) - new Date(q.started)), queryText(q.query)]);
   } catch (e) {
     if (!me) return; if (!e.status) throw e;
     $('q-body').hidden = true; $('q-sub').textContent = '';
@@ -180,8 +175,8 @@ async function refresh() {
     nowData = await api('/api/now'); drawNow(nowData);
     if (me && page() === 'queries') await drawQueries();
     if (me && page() === 'alerts') await drawPastAlerts();
-    if (me && page() === 'history' && !$('h-rules').contains(document.activeElement)) await drawRules();
-    if (me && page() === 'resources' && !document.querySelector('.area:hover')) await drawHistory();
+    if (me && page() === 'settings' && !$('h-rules').contains(document.activeElement)) await drawRules();
+    if (me && page() === 'overview' && !document.querySelector('.area:hover')) await drawHistory();
     $('offline').hidden = true;
   } catch (e) {
     if (!me) return;
@@ -191,15 +186,15 @@ async function refresh() {
 function openPage() {
   const p = page(); $('secret').hidden = true; $('secret').replaceChildren();
   if ($('q-ask').open) $('q-ask').close();
-  ['a-err', 'q-err', 'h-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
-  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') drawSettings();
+  ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
+  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
   else if (p !== 'password') refresh();
 }
 
 function showSignIn(why) {
   me = null; nowData = null; if ($('q-ask').open) $('q-ask').close(); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
-  ['a-now', 'a-rules', 'a-past', 'h-rules', 'h-rows', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'kpis', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
+  ['a-now', 'a-rules', 'a-past', 'h-rules', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
 }
 function start(user) {
   me = user; $('signin').hidden = true; $('shell').hidden = false; $('si-pass').value = '';
@@ -233,35 +228,89 @@ async function drawAlertRules() {
 async function openAlerts() { try { await drawAlertRules(); await drawPastAlerts(); } catch (e) { if (me) message('a-err', e.status ? e.message : 'The portal service is not answering.'); } }
 const took = (us) => us < 1000 ? us + ' µs' : us < 1e6 ? (us / 1000).toFixed(us < 1e4 ? 1 : 0) + ' ms' : us < 6e7 ? (us / 1e6).toFixed(2) + ' s' : span(us / 1000);
 async function drawRules() {
-  const list = await api('/api/query-log'), admin = me.role === 'admin', pick = $('h-db'), was = pick.value;
-  pick.replaceChildren(...[['', 'All'], ...list.map((r) => [r.database, r.database])].map(([v, t]) => { const o = el('option', t); o.value = v; return o; })); pick.value = list.some((r) => r.database === was) ? was : '';
-  fill('h-rules', list, admin ? 5 : 4, 'There are no databases to show.', (r) => {
+  fill('h-rules', await api('/api/query-log'), 5, 'There are no databases to show.', (r) => {
     const status = !r.enabled ? 'Not collecting' : r.error ? r.error : r.read_at ? 'Working, last read ' + new Date(r.read_at).toLocaleTimeString() + (r.skipped ? '. ' + r.skipped + ' faster queries were left out, because there were too many' : '') : 'Starts within a minute';
-    const row = [r.database, el('span', r.enabled ? 'On' : 'Off', r.enabled ? 'good' : 'quiet'), r.enabled || !admin ? r.minimum_ms : '', el('span', status, r.enabled && r.error ? 'warning' : '')];
-    if (admin) {
-      let ms = null; if (!r.enabled) { ms = el('input'); ms.type = 'number'; ms.min = 0; ms.max = 3600000; ms.value = r.minimum_ms; ms.setAttribute('aria-label', 'Only from, ms, for ' + r.database); ms.style.width = '110px'; row[2] = ms; }
-      const b = el('button', r.enabled ? 'Turn off' : 'Turn on', 'btn'); b.type = 'button'; b.setAttribute('aria-label', b.textContent + ' for ' + r.database);
+    const ms = el('input'), acts = el('div', undefined, 'acts'); ms.type = 'number'; ms.min = 0; ms.max = 3600000; ms.value = r.minimum_ms; ms.setAttribute('aria-label', 'At least, ms, for ' + r.database); ms.style.width = '110px';
+    const add = (label, enabled) => {
+      const b = el('button', label, 'btn'); b.type = 'button'; b.setAttribute('aria-label', label + ' for ' + r.database); acts.append(b);
       b.addEventListener('click', async () => {
-        message('h-err', ''); b.disabled = true;
-        try { await api('/api/query-log', 'PUT', { database: r.database, enabled: !r.enabled, minimum_ms: ms ? Number(ms.value) : r.minimum_ms }); }
-        catch (e) { message('h-err', e.reason === 'not_set_up' ? 'Monitoring is not set up for ' + r.database + ' yet. An administrator of the server can do this with: sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh ' + r.database : e.message); }
+        message('c-err', ''); b.disabled = true;
+        try { await api('/api/query-log', 'PUT', { database: r.database, enabled, minimum_ms: Number(ms.value) }); }
+        catch (e) { b.disabled = false; return message('c-err', e.reason === 'not_set_up' ? 'Monitoring is not set up for ' + r.database + ' yet. An administrator of the server can do this with: sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh ' + r.database : e.message); }
         drawRules().catch(() => {});
       });
-      row.push(b);
-    }
-    return row;
+    };
+    if (r.enabled) add('Save', true); add(r.enabled ? 'Turn off' : 'Turn on', !r.enabled);
+    return [r.database, el('span', r.enabled ? 'On' : 'Off', r.enabled ? 'good' : 'quiet'), ms, el('span', status, r.enabled && r.error ? 'warning' : ''), acts];
   });
 }
-let found = 0;
+// Says which queries are missing from the history, and fills the list of databases
+async function drawKept() {
+  const list = await api('/api/query-log'), pick = $('h-db'), was = pick.value, notes = [];
+  pick.replaceChildren(...[['', 'All'], ...list.map((r) => [r.database, r.database])].map(([v, t]) => { const o = el('option', t); o.value = v; return o; })); pick.value = list.some((r) => r.database === was) ? was : '';
+  list.filter((r) => !pick.value || r.database === pick.value).forEach((r) => {
+    if (!r.enabled) notes.push(r.database + ': new queries are not kept.');
+    else if (r.error) notes.push(r.database + ': ' + r.error);
+    else { if (r.minimum_ms) notes.push(r.database + ': queries shorter than ' + r.minimum_ms + ' ms are not kept.'); if (r.skipped) notes.push(r.database + ': some fast queries were left out in the last minute, because there were too many.'); }
+  });
+  message('h-note', notes.length ? notes.join(' ') + (me.role === 'admin' ? ' You can change this in Settings.' : ' An Admin can change this in Settings.') : '');
+}
+// Columns over time. parts: [name, colour, numbers], stacked from the bottom up
+function columns(name, total, parts, d, word) {
+  const n = d.queries.length, sums = d.queries.map((_, i) => parts.reduce((a, p) => a + p[2][i], 0)), top = Math.max(1, ...sums);
+  const card = el('div', undefined, 'card'), val = el('div', '', 'val'), at = el('div', '', 'small quiet'), plot = el('div', undefined, 'plot'), y = el('div', undefined, 'y'), right = el('div');
+  right.style.cssText = 'flex:1;min-width:0'; y.append(el('span', top.toLocaleString()), el('span', '0'));
+  const area = el('div', undefined, 'area'), cross = el('div', undefined, 'cross'), x = el('div', undefined, 'x'), ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  const from = (i) => +new Date(d.start) + i * d.step * 1000, day = d.step >= 86400;
+  x.append(el('span', when(from(0))), el('span', when(Math.min(from(n), Date.now()))));
+  svg.setAttribute('viewBox', '0 0 ' + n + ' 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', name + ', ' + total);
+  sums.forEach((_, i) => {
+    let up = 0; parts.forEach(([, colour, list]) => {
+      if (!list[i]) return; const r = document.createElementNS(ns, 'rect'), h = Math.max(2, 100 * list[i] / top);
+      Object.entries({ x: i + 0.1, width: 0.8, y: 100 - up - h, height: h, fill: colour }).forEach(([k, v]) => r.setAttribute(k, v)); svg.append(r); up += h;
+    });
+  });
+  const show = (i) => {
+    val.textContent = i == null ? total : sums[i].toLocaleString();
+    at.textContent = i == null ? word : (parts.length > 1 ? parts.map((p) => p[2][i] + ' ' + p[0].toLowerCase()).join(', ') + ', ' : '') + (day ? 'from ' + new Date(from(i)).toLocaleDateString([], { dateStyle: 'medium' }) : when(from(i)) + ' to ' + new Date(from(i + 1)).toLocaleTimeString([], { timeStyle: 'short' }));
+  };
+  show(null);
+  area.addEventListener('pointermove', (e) => { const b = area.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor(n * (e.clientX - b.left) / b.width))); show(i); cross.style.display = 'block'; cross.style.left = 100 * (i + 0.5) / n + '%'; });
+  area.addEventListener('pointerleave', () => { cross.style.display = 'none'; show(null); });
+  area.append(svg, cross); right.append(area, x); plot.append(y, right); card.append(el('h2', name), val, at, plot);
+  if (parts.length > 1) { const k = el('div', undefined, 'small quiet'); k.style.marginTop = '8px'; parts.forEach((p) => { const s = el('span', p[0], 'key'); s.style.setProperty('--c', p[1]); k.append(s); }); card.append(k); }
+  return card;
+}
+let found = 0, chosen = {}, searches = 0;
+function choose() {
+  const own = $('h-hours').value === 'own';
+  if (own && !($('h-from').value && $('h-to').value)) { const e = new Error('Choose when the period starts and ends.'); e.status = 400; throw e; }
+  const f = { database: $('h-db').value, user: $('h-user').value, search: $('h-text').value, outcome: $('h-outcome').value, minimum_ms: $('h-min').value || 0 };
+  if ($('h-session').value !== '') f.session = $('h-session').value;
+  if (own) { f.start = new Date($('h-from').value).toISOString(); f.end = new Date($('h-to').value).toISOString(); } else f.hours = $('h-hours').value;
+  return f;
+}
+const resultOf = (r) => r.outcome === 'stopped' ? el('span', 'Stopped', 'warning') : r.outcome === 'failed' ? el('span', 'Failed', 'critical') : 'Finished';
 async function searchHistory(fresh) {
-  if (fresh) found = 0;
-  const q = new URLSearchParams({ database: $('h-db').value, hours: $('h-hours').value, user: $('h-user').value, search: $('h-text').value, minimum_ms: $('h-min').value || 0, slowest: !!$('h-order').value, offset: found });
-  const d = await api('/api/query-history?' + q), old = [...$('h-rows').children];
-  fill('h-rows', d.queries, 8, 'No queries found. A query appears here within a minute or two after it has ended, if collecting was on when it started.', (r) => [when(r.started), r.database, r.user, took(r.run_us + r.ship_us) + (r.outcome === 'stopped' ? ', stopped' : ''), pct(r.cpu), pct(r.io), r.tuples == null ? 'None' : r.tuples.toLocaleString(), queryText(r.query)]);
+  if (fresh) { chosen = choose(); found = 0; }
+  const turn = ++searches, list = api('/api/query-history?' + new URLSearchParams({ ...chosen, slowest: !!$('h-order').value, offset: found }));
+  const [d, m] = await Promise.all([list, fresh ? api('/api/query-history/numbers?' + new URLSearchParams(chosen)) : null]);
+  if (turn !== searches || !me) return;                    // a newer search is on its way
+  const old = [...$('h-rows').children];
+  fill('h-rows', d.queries, 10, 'No queries found. A query appears here within a minute or two after it has ended.', (r) => [new Date(r.started).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' }), r.database, r.session ?? 'Unknown', r.user, resultOf(r), r.run_us == null ? 'Unknown' : r.outcome && r.run_us < 1e6 ? 'About a second or less' : took(r.run_us + r.ship_us), pct(r.cpu), pct(r.io), r.tuples == null ? 'None' : r.tuples.toLocaleString(), queryText(r.query)]);
   if (!fresh) $('h-rows').prepend(...old);
   found += d.queries.length; $('h-more').hidden = !d.more;
+  if (m) $('h-charts').replaceChildren(
+    columns('Queries', m.totals.queries.toLocaleString(), [['Queries', '#008C7A', m.queries]], m, 'in this period'),
+    columns('Sessions', m.totals.sessions.toLocaleString(), [['Sessions', '#008C7A', m.sessions]], m, 'ran these queries'),
+    columns('Stopped or failed', (m.totals.stopped + m.totals.failed).toLocaleString(), [['Failed', '#A3283F', m.failed], ['Stopped', '#B7770D', m.stopped]], m, m.totals.failed.toLocaleString() + ' failed, ' + m.totals.stopped.toLocaleString() + ' stopped'));
 }
-async function openHistory() { try { await drawRules(); await searchHistory(true); } catch (e) { if (me) message('h-err', e.status ? e.message : 'The portal service is not answering.'); } }
+async function openHistory() { try { await drawKept(); await searchHistory(true); } catch (e) { if (me) message('h-err', e.status ? e.message : 'The portal service is not answering.'); } }
+$('h-hours').addEventListener('change', () => {
+  const own = $('h-hours').value === 'own', local = (t) => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  document.querySelectorAll('[data-own]').forEach((e) => { e.hidden = !own; });
+  if (own && !$('h-from').value) { $('h-from').value = local(Date.now() - 864e5); $('h-to').value = local(Date.now() + 60000); }
+});
 $('h-more').addEventListener('click', () => searchHistory(false).catch((e) => message('h-err', e.message)));
 
 // Runs a form's work once, with the button off meanwhile, and shows what went wrong beside it
@@ -273,7 +322,7 @@ function form(id, errId, work) {
 }
 form('signin-form', 'si-err', async () => { start(await api('/api/signin', 'POST', { user_name: $('si-name').value, password: $('si-pass').value })); });
 $('signout').addEventListener('click', async () => { try { await api('/api/signout', 'POST'); showSignIn(''); } catch (e) { if (me) message('offline', 'You are still signed in, because the portal service is not answering.'); } });
-form('h-form', 'h-err', () => searchHistory(true));
+form('h-form', 'h-err', async () => { await drawKept(); await searchHistory(true); });
 form('pw-form', 'pw-err', async () => {
   message('pw-ok', '');
   if ($('pw-new').value !== $('pw-again').value) { const e = new Error('The new passwords differ.'); e.status = 400; throw e; }

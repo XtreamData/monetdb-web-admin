@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
 import auth as a  # noqa: E402
@@ -111,6 +112,25 @@ class Access(unittest.TestCase):
         for path in ("/api/users", "/api/audit", "/api/settings", "/api/settings/preview?days=1"):
             self.assertEqual(t.get(path).status_code, 403, path)
         self.assertTrue(any(e["action"] == "refused" and e["user"] == "vic" for e in self.store.log))
+
+    def test_history_filters_and_numbers(self):
+        t, asked = self.client("vic"), []
+
+        def count(start, step, **chosen):
+            asked.append((start, step, chosen))
+            return [(0, None, 5), (0, "failed", 2), (3, "stopped", 1), (99, None, 1)], [(0, 2), (3, 1)], 2
+        with mock.patch.object(store, "count_queries", count):
+            r = t.get("/api/query-history/numbers", params={"start": "2026-05-01T02:00:30+02:00", "end": "2026-05-01T00:30:00Z", "session": 3, "outcome": "failed"})
+            self.assertEqual(r.status_code, 200, r.text)
+            d = r.json()
+            self.assertEqual((d["start"], d["step"], len(d["queries"])), ("2026-05-01T00:00:00Z", 60, 31))
+            self.assertEqual((d["queries"][:4], d["failed"][0], d["stopped"][3], d["sessions"][:4]), ([7, 0, 0, 1], 2, 1, [2, 0, 0, 1]))
+            self.assertEqual(d["totals"], {"sessions": 2, "queries": 8, "stopped": 1, "failed": 2})
+            self.assertEqual((asked[0][2]["session"], asked[0][2]["outcome"]), (3, "failed"))
+            for hours in (1, 24, 168, 720, 87600):
+                self.assertLessEqual(len(t.get(f"/api/query-history/numbers?hours={hours}").json()["queries"]), server.MOST_STEPS + 1)
+        for bad in ("start=x&end=y", "start=2026-05-01T00:00:00Z", "start=2026-05-02T00:00:00Z&end=2026-05-01T00:00:00Z", "outcome=x", "session=-1", "hours=-1"):
+            self.assertEqual(t.get("/api/query-history?" + bad).status_code, 400, bad)
 
     def test_wrong_passwords_are_refused_and_then_slowed_down(self):
         t = self.client()

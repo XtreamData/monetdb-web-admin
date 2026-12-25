@@ -15,7 +15,7 @@ NOW = dt.datetime(2026, 5, 1, 12, 0)
 
 def query(i, run=1000):
     return {"id": i, "user": "etl", "query": "select 1", "pipe": "p", "optimize_us": 1, "started": "2026-05-01T10:00:00.5Z",
-            "stopped": None, "tuples": 1, "run_us": run, "ship_us": 0, "cpu": 1, "io": 0}
+            "stopped": None, "tuples": 1, "run_us": run, "ship_us": 0, "cpu": 1, "io": 0, "outcome": None, "session": None, "login": None}
 
 
 class History(unittest.TestCase):
@@ -54,12 +54,10 @@ class History(unittest.TestCase):
         self.assertEqual(self.asked, [("history", {"database": "sales", "minimum_ms": 50})])
         self.assertEqual([r[:4] for r in self.stored], [(4, 1, "etl", dt.datetime(2026, 5, 1, 10, 0, 0, 500000))])
 
-    def test_stopped_queries_are_added_only_where_collecting(self):
-        self.q.load()
-        for name in ("sales", "off", "other"):
-            self.q.add_stopped(name, 7, "etl", "2026-05-01T11:59:00Z", "select slow")
-        self.q.save()
-        self.assertEqual([(r[0], r[1], r[8], r[13]) for r in self.stored], [(4, 7, 60000000, "stopped")])
+    def test_session_and_outcome_are_stored(self):
+        self.found = [{**query(7, None), "outcome": "failed", "session": 3, "login": "2026-05-01T09:00:00Z"}]
+        self.q.every_minute()
+        self.assertEqual(self.stored[0][8:], (None, 0, 1, 1, 0, "failed", 3, dt.datetime(2026, 5, 1, 9)))
 
     def test_queries_wait_while_the_database_is_down(self):
         self.down, self.found = True, [query(1)]
@@ -77,9 +75,10 @@ class History(unittest.TestCase):
         self.assertEqual(self.q.store_error, "odd query")
 
     def test_too_many_keeps_the_slowest(self):
-        self.found = [query(i, run=i) for i in range(h.MOST_PER_MINUTE + 10)]
+        self.found = [query(i, run=i) for i in range(h.MOST_PER_MINUTE + 9)] + [{**query(-1, None), "outcome": "failed"}]
         self.q.every_minute()
-        self.assertEqual((len(self.stored), min(r[8] for r in self.stored)), (h.MOST_PER_MINUTE, 10))
+        self.assertEqual((len(self.stored), min(r[8] for r in self.stored if r[13] is None)), (h.MOST_PER_MINUTE, 10))
+        self.assertIn(-1, [r[1] for r in self.stored])
         self.assertEqual(self.q.state["sales"]["skipped"], 10)
 
     def test_clean_up_once_a_day_and_after_a_change(self):

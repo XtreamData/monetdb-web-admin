@@ -97,6 +97,7 @@ as_portal() { ( cd app && PYTHONDONTWRITEBYTECODE=1 runuser -u webadmin -- ../ve
 if monetdb status testdb 2> /dev/null | grep -qw testdb; then
   echo "Trying the database code in testdb first"
   runuser -u webadmin -- env WEBADMIN_DATABASE=testdb PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/live_testdb.py
+  runuser -u webadmin-helper -- env PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/live_helper.py
 fi
 as_portal migrate
 as_portal first-admin

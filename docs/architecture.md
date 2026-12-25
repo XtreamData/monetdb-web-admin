@@ -47,11 +47,13 @@ What it does not cover:
 
 ## Query history
 
-- An Admin turns it on per database, with a minimum duration. It is off at first.
-- Once a minute the helper reads MonetDB's query log, and the portal stores the new queries in `webadmin`. The helper turns the log on again every time, because MonetDB forgets it when a database restarts.
+- An Admin turns it on per database, in Settings. It is off at first. A minimum duration keeps fast queries out, and failed and stopped queries are always kept.
+- Every 5 seconds the helper reads MonetDB's query log and its list of recent queries. Once a minute the portal stores the new queries in `webadmin`. The helper turns the log on again every time, because MonetDB forgets it when a database restarts.
+- **Session:** the log does not hold it, but the list of recent queries does, under the same query number. That list is short, so on a very busy database the session of some fast queries is unknown. MonetDB uses session numbers again, so the portal counts a session number and its sign-in time together.
+- **Failed or stopped:** MonetDB notes the text of a query when it starts, and its times only when it ends well. A query that has ended, with a text but without times, was stopped if MonetDB marked it so, and has failed otherwise. Its duration is rounded to seconds.
+- **Not counted as failed:** queries MonetDB refuses before they start, such as a typing mistake or a missing table. It keeps no record of them.
 - The helper empties MonetDB's log after 2,000 rows, because it grows without limit. If you use this log yourself, leave history off for that database.
-- MonetDB logs a query only when it ends normally. The portal adds the ones that are stopped in the portal itself. Queries that end with an error, a timeout or a lost connection are missing.
-- Queries that finish while the log is emptied, or just before a database stops, can be missing. At most 5,000 a minute are kept per database, the slowest first.
+- Queries that finish while the log is emptied, or just before a database stops, can be missing. At most 5,000 a minute are kept per database: first what failed or was stopped, then the slowest.
 - Older queries and alerts are removed once a day, after the period in Settings. The audit log keeps the text of queries that an Admin paused, resumed or stopped.
 - Query texts can hold business data. Everyone who can sign in can read them.
 

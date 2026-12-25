@@ -12,7 +12,7 @@ import store
 log = logging.getLogger("webadmin.history")
 
 DEFAULT_DAYS = 90
-DEFAULT_MINIMUM_MS = 100
+DEFAULT_MINIMUM_MS = 0
 MOST_PER_MINUTE = 5000                        # per database, so one busy database cannot fill the history
 MAX_WAITING = 50000
 
@@ -51,20 +51,10 @@ class QueryHistory:
             self.state[name] = {**self.state.get(name, {}), "error": str(e), "reason": e.code}
             return
         skipped = max(0, len(found) - MOST_PER_MINUTE)
-        if skipped:                           # keep the slowest
-            found = sorted(found, key=lambda q: q["run_us"] + q["ship_us"], reverse=True)[:MOST_PER_MINUTE]
+        if skipped:                           # keep what went wrong, and the slowest
+            found = sorted(found, key=lambda q: (bool(q["outcome"]), (q["run_us"] or 0) + q["ship_us"]), reverse=True)[:MOST_PER_MINUTE]
         self.waiting.extend((name, q) for q in found)
         self.state[name] = {"read_at": c.utcnow(), "error": None, "reason": None, "skipped": skipped}
-
-    def add_stopped(self, name, tag, user, started, query):
-        """MonetDB logs a query as its last step, which a stopped query never reaches."""
-        if self.rules.get(name, {}).get("enabled"):
-            now = c.utcnow()
-            began = dt.datetime.fromisoformat(started.rstrip("Z"))
-            self.waiting.append((name, {
-                "id": tag, "user": user, "query": query or "", "pipe": None, "optimize_us": None, "started": started,
-                "stopped": now.isoformat() + "Z", "tuples": None, "run_us": max(0, int((now - began).total_seconds() * 1e6)),
-                "ship_us": 0, "cpu": None, "io": None, "outcome": "stopped"}))
 
     def save(self):
         ids, batch = self.collector.db_ids, list(self.waiting)
@@ -72,7 +62,8 @@ class QueryHistory:
         def moment(text):
             return dt.datetime.fromisoformat(text.rstrip("Z")) if text else None
         rows = [(ids[name], q["id"], q["user"], moment(q["started"]), moment(q["stopped"]), q["query"], q["pipe"],
-                 q["optimize_us"], q["run_us"], q["ship_us"], q["tuples"], q["cpu"], q["io"], q.get("outcome"))
+                 q["optimize_us"], q["run_us"], q["ship_us"], q["tuples"], q["cpu"], q["io"], q["outcome"],
+                 q["session"], moment(q["login"]))
                 for name, q in batch if name in ids]
         if batch and not ids:
             return                            # the portal's database has not been reached yet

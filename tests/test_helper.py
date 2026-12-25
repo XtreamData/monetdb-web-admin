@@ -25,7 +25,15 @@ QUEUE = [(7, 1, "etl", T, "running", "insert into x select 1", None, 4, 100),
          (8, 2, "ann", T, "finished", "ALTER USER bob WITH PASSWORD 'hunter2'", T, 1, 1),
          (9, 3, h.LOGIN, T, "running", "SELECT ...", None, 1, 1)]
 
-TEXTS, CALLS = [], []
+TEXTS, CALLS, NOW, SESSIONS = [], [], list(QUEUE), []
+
+
+def text(i, user="etl", query="select 1"):
+    return (f"{i}@0", user, T, query, "p", 5)
+
+
+def queued(tag, status="running", session=1, user="etl", finished=None, started=T):
+    return (tag, session, user, started, status, "select 1", finished, 1, 1)
 
 
 def call(i):
@@ -40,7 +48,8 @@ class FakeCursor:
 
     def execute(self, sql, args=None):
         self.ran.append((sql, args))
-        self.rows = {h.SQL["queue"]: QUEUE, h.SQL["log_texts"]: TEXTS, h.SQL["log_calls"]: CALLS}.get(sql, [])
+        self.rows = {h.SQL["queue"]: list(NOW), h.SQL["sessions"]: list(SESSIONS), h.SQL["log_texts"]: list(TEXTS),
+                     h.SQL["log_calls"]: list(CALLS)}.get(sql, [])
         if sql == h.SQL["log_empty"]:
             TEXTS.clear()
             CALLS.clear()
@@ -53,6 +62,8 @@ class Helper(unittest.TestCase):
     def setUp(self):
         TEXTS.clear()
         CALLS.clear()
+        SESSIONS.clear()
+        NOW[:] = QUEUE
         self.ran = []
         conn = mock.Mock()
         conn.cursor = lambda: FakeCursor(self.ran)
@@ -112,31 +123,87 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.ask(do="activity", database="none")["code"], "unknown")
         self.assertFalse(self.ran)
 
-    def new(self, **more):
-        r = self.ask(do="history", database="sales", minimum_ms=100, **more)
+    def history(self, minimum_ms=0):
+        r = self.ask(do="history", database="sales", minimum_ms=minimum_ms)
         self.assertTrue(r["ok"], r)
-        return [q["id"] for q in r["queries"]]
+        return r["queries"]
+
+    def new(self):
+        return [q["id"] for q in self.history()]
+
+    def ends(self):
+        return [(q["id"], q["outcome"]) for q in self.history()]
 
     def test_history_gives_each_query_once(self):
-        TEXTS.extend([("1@0", "etl", "select 1", "p", 5), ("2@0", h.LOGIN, "select 2", "p", 5), ("3@0", "ann", "alter user x with password 'hunter2'", "p", 5)])
+        NOW[:] = [queued(1), queued(3, user="ann")]
+        TEXTS.extend([text(1), text(2, h.LOGIN), text(3, "ann", "alter user x with password 'hunter2'")])
         CALLS.extend([call(1), call(2), call(3)])
-        r = self.ask(do="history", database="sales", minimum_ms=100)
-        self.assertEqual([q["id"] for q in r["queries"]], [1, 3])
-        self.assertNotIn("hunter2", json.dumps(r))
-        self.assertEqual(self.ran[0], (h.SQL["log_on"], (100,)))
+        found = self.history()
+        self.assertEqual([q["id"] for q in found], [1, 3])
+        self.assertNotIn("hunter2", json.dumps(found))
+        self.assertEqual(self.ran[0], (h.SQL["log_on"], (0,)))
         self.assertEqual(self.new(), [])
         CALLS.append(call(1))
         self.assertEqual(self.new(), [1])
-        CALLS[:] = [call(3)]                  # MonetDB was restarted, so its log started again
+        CALLS[:] = [call(3)]                  # someone else emptied the log
         self.assertEqual(self.new(), [3])
 
     def test_history_empties_a_long_log_and_keeps_texts_of_running_queries(self):
-        TEXTS.append(("9@0", "etl", "select slow", "p", 5))
+        NOW[:] = [queued(9)]
+        TEXTS.append(text(9))
         CALLS.extend(call(9) for _ in range(h.EMPTY_AT))
         self.assertEqual(len(self.new()), h.EMPTY_AT)
         self.assertFalse(CALLS)
         CALLS.append(call(9))                 # its text is no longer in MonetDB's log
         self.assertEqual(self.new(), [9])
+
+    def test_history_knows_the_session(self):
+        late = T + dt.timedelta(minutes=5)
+        SESSIONS[:] = [(1, "etl", T), (2, "ann", late)]
+        NOW[:] = [queued(1), queued(2, session=2)]     # session number 2 is used by someone else now
+        TEXTS.extend([text(1), text(2), text(3)])
+        CALLS.extend([call(1), call(2), call(3)])
+        self.assertEqual([(q["id"], q["session"], q["login"]) for q in self.history()], [(1, 1, T.isoformat() + "Z"), (2, 2, None)])
+        NOW.append(queued(3, "finished", finished=T))  # it started after the queue was read, so it comes a moment later
+        self.assertEqual([(q["id"], q["session"], q["outcome"]) for q in self.history()], [(3, 1, None)])
+        self.assertEqual(self.new(), [])
+
+    def test_history_knows_what_failed_or_was_stopped(self):
+        later = T + dt.timedelta(seconds=7)
+        TEXTS.extend(text(i) for i in range(1, 7))
+        NOW[:] = [queued(i) for i in range(1, 6)] + [queued(6, "stopping"), queued(20)]
+        self.assertEqual(self.ends(), [])
+        CALLS.append(call(1))
+        NOW[:] = [queued(1, "finished", finished=later), queued(2, "finished", finished=later), queued(3, "aborted", finished=later),
+                  queued(4), queued(20, "finished", finished=later)]     # 5 and 6 are forgotten already, 20 started before logging
+        found = self.history(minimum_ms=60000)
+        self.assertEqual([(q["id"], q["outcome"], q["run_us"]) for q in found],
+                         [(2, "failed", 7000000), (3, "stopped", 7000000), (5, "failed", None), (6, "stopped", None)])
+        self.assertEqual(self.ends(), [])
+
+    def test_history_does_not_call_a_query_failed_because_the_log_was_emptied(self):
+        TEXTS.extend([text(1), text(2)])
+        CALLS.extend(call(1) for _ in range(h.EMPTY_AT))
+        NOW[:] = [queued(1), queued(2)]
+        execute = FakeCursor.execute
+
+        def ends_meanwhile(cursor, sql, args=None):
+            if sql == h.SQL["log_empty"]:
+                NOW[1] = queued(2, "finished", finished=T)
+            execute(cursor, sql, args)
+        with mock.patch.object(FakeCursor, "execute", ends_meanwhile):
+            self.new()
+        self.assertEqual(self.ends(), [])
+
+    def test_history_starts_again_after_a_restart(self):
+        NOW[:] = [queued(1, "finished", finished=T)]
+        TEXTS.append(text(1))
+        self.assertEqual(self.ends(), [(1, "failed")])
+        conn = mock.Mock()
+        conn.cursor = lambda: FakeCursor(self.ran)
+        h.databases.connections["sales"] = conn       # the numbers of MonetDB start at 1 again
+        CALLS.append(call(1))
+        self.assertEqual(self.ends(), [(1, None)])
 
     def test_history_off(self):
         self.new()
