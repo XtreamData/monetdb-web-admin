@@ -111,7 +111,7 @@ async def protect(request: Request, call_next):
     else:
         r = await call_next(request)
     r.headers["Content-Security-Policy"] = (
-        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self';"
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self';"
         " form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["Referrer-Policy"] = "no-referrer"
@@ -768,6 +768,11 @@ def change_alert_rule(metric: str, body: AlertRule, request: Request, me=Depends
 def index():
     with open(os.path.join(HERE, "static", "index.html"), encoding="utf-8") as f:
         return HTMLResponse(f.read().replace("{{version}}", html.escape(VERSION)))
+
+
+@app.get("/logo.svg")
+def logo():
+    return FileResponse(os.path.join(HERE, "static", "logo.svg"), media_type="image/svg+xml")
 
 
 @app.get("/app.js")

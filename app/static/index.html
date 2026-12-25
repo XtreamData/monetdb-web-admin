@@ -4,61 +4,70 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MonetDB Web Admin</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#F2F5F4;color:#14211F;font:14px/1.45 "IBM Plex Sans","Segoe UI",system-ui,sans-serif}
-.shell{display:flex;flex-wrap:wrap;min-height:100vh}
-nav{flex:1 0 216px;background:#10302F;color:#DCE8E5;padding:20px 12px}
-.brand{display:flex;gap:10px;align-items:center;padding:0 10px 18px;font-weight:600;color:#fff;line-height:1.2}
-nav a{display:block;color:#fff;text-decoration:none;padding:9px 10px;border-radius:6px;margin-bottom:2px}
-nav a:hover{background:#1D4643}nav a[aria-current]{background:#2A5B57}
-nav a:focus-visible,button:focus-visible{outline:3px solid #C9B4F2;outline-offset:1px}
-.meta{border-top:1px solid #2B4F4C;margin-top:18px;padding:14px 10px 0;font-size:12px;line-height:1.6;color:#B4CBC6}
-main{flex:999 1 560px;min-width:0;padding:24px 28px 32px}
+body{margin:0;background:#F3F5FB;color:#0A0F2E;font:14px/1.45 "IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+.shell{display:flex;height:100vh;height:100dvh;overflow:hidden}
+nav{flex:0 0 226px;width:226px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;background:#000044;color:#D5DBF2;padding:22px 12px 14px}nav>*{flex:none}
+.logo{display:block;width:156px;height:64px;margin-left:12px}.name{padding:6px 12px 20px;font:14px/1.45 Verdana,sans-serif;letter-spacing:.04em;color:#B3BCE0}
+nav a{display:flex;align-items:center;gap:12px;min-height:40px;color:#D5DBF2;text-decoration:none;padding:0 12px;border-radius:6px}nav [data-admin]{display:grid;gap:2px}
+nav a svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav a:hover{background:#23296F;color:#fff}nav a[aria-current]{background:#0066FF;color:#fff;font-weight:600}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #7FB2FF;outline-offset:1px}
+.meta{border-top:1px solid #2A3070;margin-top:auto;padding:14px 12px 6px;font-size:12px;line-height:1.65;color:#B3BCE0;overflow-wrap:anywhere}.meta b{font-size:14px;font-weight:600;color:#fff}
+.own{display:flex;justify-content:space-between}.own a,.own button{min-height:36px;padding:0 12px;font:13px/1.45 "IBM Plex Sans","Segoe UI",system-ui,sans-serif;color:#fff;border:0;border-radius:6px;background:none;white-space:nowrap;cursor:pointer}.own a[aria-current]{font-weight:400}.own button:hover{background:#23296F}
+main{flex:1 1 0;min-width:0;overflow-y:auto;padding:28px 32px 36px;outline:0}
+main a{color:#0052CC}
+.pill{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:500;white-space:nowrap;background:#E9ECF6;color:#464E6B}.pill.good{background:#E2F3EF;color:#00584B}.pill.critical{background:#FBE9ED;color:#8E1F34}.pill.warning{background:#FBF0DC;color:#6E4200}
+@media (max-width:760px){.shell{display:block;height:auto;overflow:visible}nav{width:auto}.meta{margin-top:14px}main{overflow:visible;padding:24px 20px 32px}}
 header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:20px}
 h1{margin:0;font-size:26px;font-weight:600;letter-spacing:-.01em}h2{margin:0;font-size:16px;font-weight:600}
-.sub,.quiet{color:#55635F}.small{font-size:12px}
-.card{background:#fff;border:1px solid #D9E1DE;border-radius:8px;padding:16px 20px;margin-bottom:18px}
-.row{display:flex;flex-wrap:wrap;gap:4px 16px;padding:10px 0;border-top:1px solid #E1E7E4;margin-top:8px}
+.sub,.quiet{color:#535B78}.small{font-size:12px}
+.card{background:#fff;border:1px solid #D8DEEE;border-radius:8px;padding:16px 20px;margin-bottom:18px}
+.row{display:flex;flex-wrap:wrap;gap:4px 16px;padding:10px 0;border-top:1px solid #E3E7F2;margin-top:8px}
 .row b{flex:0 0 76px;font-size:12px;font-weight:600;line-height:20px}.row span{flex:1 1 300px}
 .critical{color:#A3283F}.warning{color:#8A5200}.good{color:#006455}
 .scroll{overflow-x:auto}table{width:100%;min-width:640px;border-collapse:collapse;font-size:13px}
-th,td{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid #E1E7E4;font-weight:400}
-thead th{font-size:12px;color:#55635F}tbody th{font-weight:600}tbody tr:last-child>*{border-bottom:0}
+th,td{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid #E3E7F2;font-weight:400}
+thead th{font-size:12px;color:#535B78}tbody th{font-weight:600}tbody tr:last-child>*{border-bottom:0}
 code{font:12px "IBM Plex Mono",Consolas,monospace}
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:18px}.charts .card{margin:0}
 .val{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
-.plot{display:flex;gap:8px;margin-top:8px}.y{width:48px;height:110px;display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:12px;line-height:1;color:#55635F}
-.area{position:relative;height:110px;border-top:1px solid #E1E7E4;border-bottom:1px solid #A9B7B2}
-.area svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.cross{position:absolute;top:0;bottom:0;width:1px;background:#35433F;pointer-events:none;display:none}
-.x{display:flex;justify-content:space-between;font-size:12px;color:#55635F;padding-top:5px}
-.seg{display:flex;border:1px solid #A9B7B2;border-radius:6px;overflow:hidden;background:#fff}
-.seg button{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border:0;background:#fff;color:#14211F;cursor:pointer}.seg button[aria-pressed=true]{background:#10302F;color:#fff}
+.plot{display:flex;gap:8px;margin-top:8px}.y{width:48px;height:110px;display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:12px;line-height:1;color:#535B78}
+.area{position:relative;height:110px;border-top:1px solid #E3E7F2;border-bottom:1px solid #A9B2CE}
+.area svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.cross{position:absolute;top:0;bottom:0;width:1px;background:#3A4260;pointer-events:none;display:none}
+.x{display:flex;justify-content:space-between;font-size:12px;color:#535B78;padding-top:5px}
+.seg{display:flex;border:1px solid #A9B2CE;border-radius:6px;overflow:hidden;background:#fff}
+.seg button{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border:0;background:#fff;color:#0A0F2E;cursor:pointer}.seg button[aria-pressed=true]{background:#000044;color:#fff}
 .notice{background:#FBF0DC;color:#5E3900;border-radius:8px;padding:12px 16px;margin-bottom:18px}
 [hidden]{display:none!important}
-.btn{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B7B2;background:#fff;color:#14211F;cursor:pointer}
-.btn:hover{background:#EDF2F0}.btn:disabled{color:#6B7773;cursor:default}.btn.main{background:#5B3F94;border-color:#5B3F94;color:#fff}.btn.main:hover{background:#4A327A}
-nav .btn{background:none;border-color:#4C716D;color:#fff;width:100%;margin-top:8px;text-align:left}nav .btn:hover{background:#1D4643}
+.btn{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B2CE;background:#fff;color:#0A0F2E;cursor:pointer}
+.btn:hover{background:#EEF2FC}.btn:disabled{color:#646C88;cursor:default}.btn.main{background:#0066FF;border-color:#0066FF;color:#fff}.btn.main:hover{background:#0052CC}
 label{display:flex;flex-direction:column;gap:4px;font-size:13px}
-input,select{font:inherit;height:36px;padding:0 10px;border:1px solid #7D8D88;border-radius:6px;background:#fff;color:#14211F;width:100%}
-input:focus-visible,select:focus-visible{outline:3px solid #C9B4F2;outline-offset:1px}
+input,select{font:inherit;height:36px;padding:0 10px;border:1px solid #7A84A3;border-radius:6px;background:#fff;color:#0A0F2E;width:100%}
+input:focus-visible,select:focus-visible{outline:3px solid #7FB2FF;outline-offset:1px}
 .form{display:flex;flex-direction:column;gap:14px;max-width:380px}.inline{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}.inline label{flex:1 1 180px}
-.err{color:#A3283F;margin:0}.ok{color:#006455;margin:0}.hint{color:#55635F;font-size:13px;margin:0}
-.signin .version{margin-top:18px;font-size:12px;color:#A9C4C0}.signin{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;background:#10302F}
-.signin form{background:#fff;border-radius:10px;padding:28px;width:100%;max-width:360px}
-.secret{background:#EFEAF8;border-radius:8px;padding:14px 16px;margin-bottom:18px}.secret code{font-size:16px;user-select:all}
+.err{color:#A3283F;margin:0}.ok{color:#006455;margin:0}.hint{color:#535B78;font-size:13px;margin:0}
+.signin{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;background:#000044}
+.signin img{display:block;width:240px;height:99px}.signin h1{margin:10px 0 28px;font:400 24px/1.45 Verdana,sans-serif;letter-spacing:0;color:#B3BCE0}
+.signin form{border:1px solid #fff;border-radius:10px;padding:32px;width:100%;max-width:380px;gap:18px;color:#fff}.signin label{gap:6px;font-weight:500}
+.signin input{height:42px;padding:0 12px;background:#0A0F5E;border-color:#8C96D6;color:#fff}.signin input:-webkit-autofill{-webkit-text-fill-color:#fff;caret-color:#fff;box-shadow:inset 0 0 0 50px #0A0F5E}
+.signin .btn.main{min-height:44px;margin-top:4px;font-weight:600}.signin .err{color:#FFB3C0}.signin .version{margin-top:22px;font-size:12px;color:#B3BCE0}
+.secret{background:#E3EDFF;border-radius:8px;padding:14px 16px;margin-bottom:18px}.secret code{font-size:16px;user-select:all}
 td .btn{min-height:32px;padding:0 10px}td .acts{display:flex;flex-wrap:wrap;gap:6px}td select{width:110px;height:32px}
-details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere}pre{margin:8px 0 0;padding:10px;background:#F2F5F4;border-radius:6px;font:12px/1.5 "IBM Plex Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-.btn.danger{color:#A3283F}#n-form>.acts{margin-top:16px}#s-form>.acts,#n-form>.acts{display:flex;gap:8px}#s-form summary{font:inherit}td .acts{align-items:center}#s-fields,.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px 24px;margin:16px 0}#s-fields label,.fields label{max-width:none}#d-ask-list{margin:8px 0;padding-left:20px}#d-ask-list:empty{display:none}#d-ask-name{margin:12px 0 16px}#d-ask-name[hidden]{display:none}.check{display:flex;flex-direction:row;gap:8px;align-items:flex-start;margin-top:12px;font-size:14px}.check input{width:18px;height:18px;margin:2px 0 0;flex:none}dialog{border:0;border-radius:10px;padding:24px;max-width:560px;width:calc(100% - 40px)}dialog::backdrop{background:rgba(16,48,47,.6)}dialog h2{margin-bottom:8px}dialog .acts{display:flex;gap:8px;margin-top:16px}
-#h-form label{flex-basis:130px}.nobreak{white-space:nowrap}.client{min-width:120px;max-width:200px;overflow-wrap:break-word}.why{color:#A3283F;margin-bottom:4px;overflow-wrap:anywhere}.why.quiet{color:#55635F}.trio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px;margin-bottom:18px}.trio .card{margin:0;min-width:0}
+details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere}pre{margin:8px 0 0;padding:10px;background:#F3F5FB;border-radius:6px;font:12px/1.5 "IBM Plex Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.btn.danger{color:#A3283F}#n-form>.acts{margin-top:16px}#s-form>.acts,#n-form>.acts{display:flex;gap:8px}#s-form summary{font:inherit}td .acts{align-items:center}#s-fields,.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px 24px;margin:16px 0}#s-fields label,.fields label{max-width:none}#d-ask-list{margin:8px 0;padding-left:20px}#d-ask-list:empty{display:none}#d-ask-name{margin:12px 0 16px}#d-ask-name[hidden]{display:none}.check{display:flex;flex-direction:row;gap:8px;align-items:flex-start;margin-top:12px;font-size:14px}.check input{width:18px;height:18px;margin:2px 0 0;flex:none}dialog{border:0;border-radius:10px;padding:24px;max-width:560px;width:calc(100% - 40px)}dialog::backdrop{background:rgba(0,0,68,.6)}dialog h2{margin-bottom:8px}dialog .acts{display:flex;gap:8px;margin-top:16px}
+#h-form label{flex-basis:130px}.nobreak{white-space:nowrap}.client{min-width:120px;max-width:200px;overflow-wrap:break-word}.why{color:#A3283F;margin-bottom:4px;overflow-wrap:anywhere}.why.quiet{color:#535B78}.trio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px;margin-bottom:18px}.trio .card{margin:0;min-width:0}
 .key{display:inline-flex;align-items:center;gap:6px;margin-right:12px}.key::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--c)}
-.count{background:#F3C1CB;color:#5C0F20;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600;margin-left:6px}
+.count{background:#F3C1CB;color:#5C0F20;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600;margin-left:auto}
 </style>
 </head>
 <body>
 <div class="signin" id="signin" hidden>
+<img src="/logo.svg" alt="MonetDB" width="240" height="99">
+<h1>WEB ADMIN</h1>
 <form class="form" id="signin-form">
-<h1>MonetDB Web Admin</h1>
 <label>User name<input id="si-name" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
 <label>Password<input id="si-pass" type="password" autocomplete="current-password" required></label>
 <p class="err" id="si-err" role="alert" hidden></p>
@@ -68,13 +77,17 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 </div>
 <div class="shell" id="shell" hidden>
 <nav aria-label="Main">
-<div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="9" width="5" height="13" rx="1" fill="#6FC2B8"/><rect x="9.5" y="2" width="5" height="20" rx="1" fill="#C9B4F2"/><rect x="17" y="6" width="5" height="16" rx="1" fill="#6FC2B8"/></svg><div>MonetDB<br>Web Admin</div></div>
-<a href="#overview">Overview</a><a href="#queries">Sessions and Queries</a><a href="#history">Query History</a><a href="#alerts">Alerts <span id="nav-alerts" class="count" hidden></span></a><a href="#databases">Databases</a>
-<div data-admin><a href="#users">Users</a><a href="#audit">Audit Log</a><a href="#settings">Settings</a></div>
-<div class="meta"><div id="m-user"></div><div id="m-server"></div><div id="m-at"></div><div id="m-version"></div></div>
-<a href="#password">Change Password</a><button class="btn" id="signout" type="button">Sign Out</button>
+<img class="logo" src="/logo.svg" alt="MonetDB" width="156" height="64"><div class="name">WEB ADMIN</div>
+<a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Overview</a>
+<a href="#queries"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Sessions and Queries</a>
+<a href="#history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Query History</a>
+<a href="#alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20h4"/></svg>Alerts<span id="nav-alerts" class="count" hidden></span></a>
+<a href="#databases"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Databases</a>
+<div data-admin><a href="#users"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8"/><path d="M19 15c2 1 3 3 3 6"/></svg>Users</a><a href="#audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></svg>Audit Log</a><a href="#settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings</a></div>
+<div class="meta"><div id="m-user"></div><div id="m-server"></div><div id="m-version"></div></div>
+<div class="own"><a href="#password">Change Password</a><button id="signout" type="button">Sign Out</button></div>
 </nav>
-<main>
+<main tabindex="-1">
 <div class="notice" id="offline" role="status" hidden></div>
 <section data-page="overview">
 <header><div><h1>Overview</h1><div class="sub" id="host-line"></div><div class="sub">Database farm <code id="dbfarm"></code></div></div><div class="seg" role="group" aria-label="Time range" id="ranges"></div></header>

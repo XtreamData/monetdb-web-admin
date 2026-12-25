@@ -20,11 +20,12 @@ async function api(path, method = 'GET', body) {
   if (!r.ok) { const e = new Error(data && typeof data.detail === 'string' ? data.detail : 'That did not work. Check what you entered.'); e.status = r.status; e.reason = r.headers.get('X-Reason'); throw e; }
   return data;
 }
+const pill = (text, cls) => el('span', text, 'pill' + (cls ? ' ' + cls : ''));
 const message = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
 
 function state(d) {
   const label = d.state[0].toUpperCase() + d.state.slice(1) + (d.maintenance ? ', in maintenance' : '');
-  return [label, d.state === 'crashed' ? 'critical' : d.maintenance ? 'warning' : d.state === 'running' ? 'good' : 'quiet'];
+  return pill(label, d.state === 'crashed' ? 'critical' : d.maintenance ? 'warning' : d.state === 'running' ? 'good' : '');
 }
 function rows(body, list, cells) {
   body.replaceChildren(...list.map((d) => {
@@ -187,8 +188,7 @@ function attention(n) {
 }
 function drawNow(n) {
   const h = n.host, dbs = n.databases || [];
-  $('m-server').textContent = 'Server ' + n.server;
-  $('m-at').textContent = 'Read at ' + new Date(n.at).toLocaleTimeString();
+  $('m-server').textContent = 'Server ' + n.server + ', read at ' + new Date(n.at).toLocaleTimeString();
   $('dbfarm').textContent = n.dbfarm;
   $('host-line').textContent = n.server + ', ' + n.cores + ' cores, ' + size(h.memory_total) + ' memory';
   attention(n);
@@ -211,9 +211,9 @@ function chart(name, col, top, topLabel, fmt, data, total) {
   const X = (p) => (p[0] * 100).toFixed(2), Y = (p) => (100 - Math.min(p[1] / top, 1) * 100).toFixed(2);
   runs.forEach((r) => {
     const line = 'M' + r.map((p) => X(p) + ' ' + Y(p)).join('L') + (r.length === 1 ? 'h.01' : '');
-    const fill = document.createElementNS(ns, 'path'); fill.setAttribute('d', line + 'V100H' + X(r[0]) + 'Z'); fill.setAttribute('fill', '#008C7A'); fill.setAttribute('fill-opacity', '.1');
+    const fill = document.createElementNS(ns, 'path'); fill.setAttribute('d', line + 'V100H' + X(r[0]) + 'Z'); fill.setAttribute('fill', '#0066FF'); fill.setAttribute('fill-opacity', '.1');
     const path = document.createElementNS(ns, 'path');
-    Object.entries({ d: line, fill: 'none', stroke: '#008C7A', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }).forEach(([k, v]) => path.setAttribute(k, v));
+    Object.entries({ d: line, fill: 'none', stroke: '#0066FF', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }).forEach(([k, v]) => path.setAttribute(k, v));
     svg.append(fill, path);
   });
   const span = new Date(data.end) - new Date(data.start);
@@ -263,7 +263,7 @@ async function drawQueries() {
     const active = d.queries.filter((q) => q.status === 'running' || q.status === 'paused' || q.status === 'stopping').sort((x, y) => x.started < y.started ? -1 : 1);
     const done = d.queries.filter((q) => q.finished).sort((x, y) => x.tag > y.tag ? -1 : 1).slice(0, 20), admin = me.role === 'admin';
     fill('q-active', active, admin ? 9 : 8, 'No queries are running.', (q) => {
-      const row = [q.tag, q.session, q.user, el('span', q.status[0].toUpperCase() + q.status.slice(1), q.status === 'running' ? 'good' : 'warning'), span(new Date(d.now) - new Date(q.started)), q.workers, q.memory_mb + ' MB', queryText(q.query)];
+      const row = [q.tag, q.session, q.user, pill(q.status[0].toUpperCase() + q.status.slice(1), q.status === 'running' ? 'good' : 'warning'), span(new Date(d.now) - new Date(q.started)), q.workers, q.memory_mb + ' MB', queryText(q.query)];
       if (admin) {
         const acts = el('div', undefined, 'acts');
         const add = (action, label, cls) => { const b = el('button', label, 'btn' + cls); b.type = 'button'; b.setAttribute('aria-label', label + ' query ' + q.tag); b.addEventListener('click', () => askAbout(db, q, action, label)); acts.append(b); };
@@ -321,7 +321,7 @@ async function refresh() {
   }
 }
 function openPage() {
-  const p = page(); $('secret').hidden = true; $('secret').replaceChildren();
+  const p = page(); document.querySelector('main').scrollTop = 0; $('secret').hidden = true; $('secret').replaceChildren();
   ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; closeNew();
   ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
   if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
@@ -335,7 +335,7 @@ function showSignIn(why) {
 }
 function start(user) {
   me = user; $('signin').hidden = true; $('shell').hidden = false; $('si-pass').value = '';
-  $('m-user').textContent = 'Signed in as ' + me.user_name + ' (' + (me.role === 'admin' ? 'Admin' : 'Viewer') + ')';
+  $('m-user').replaceChildren(el('b', me.user_name), ', ' + (me.role === 'admin' ? 'Admin' : 'Viewer'));
   $('m-version').textContent = 'Version ' + me.version; $('pw-user').value = me.user_name;
   $('pw-why').textContent = me.must_change_password ? 'Choose your own password before you continue.' : '';
   document.querySelectorAll('[data-admin]').forEach((e) => { e.hidden = me.role !== 'admin' || me.must_change_password; });
@@ -343,7 +343,7 @@ function start(user) {
 }
 const RULES = { long_query_minutes: ['It runs longer than', 'minutes'], disk_free_pct: ['Less is free than', '%'], disk_growth_gb: ['In 10 minutes it grows more than', 'GB'], memory_used_pct: ['More is in use than', '%'], database_crashed: ['It happens', ''] };
 async function drawPastAlerts() {
-  fill('a-past', await api('/api/alerts'), 4, 'No earlier alerts.', (x) => [when(x.raised_at), span(new Date(x.cleared_at) - new Date(x.raised_at)), el('span', x.severity === 'critical' ? 'Critical' : 'Warning', x.severity), x.message]);
+  fill('a-past', await api('/api/alerts'), 4, 'No earlier alerts.', (x) => [when(x.raised_at), span(new Date(x.cleared_at) - new Date(x.raised_at)), pill(x.severity === 'critical' ? 'Critical' : 'Warning', x.severity), x.message]);
 }
 async function drawAlertRules() {
   const admin = me.role === 'admin';
@@ -351,7 +351,7 @@ async function drawAlertRules() {
     const [words, unit] = RULES[r.metric] || [r.metric, ''], cell = el('div', undefined, 'acts'); cell.style.alignItems = 'center'; cell.append(el('span', words)); let box = null;
     if (r.limits && admin) { box = el('input'); box.type = 'number'; box.min = r.limits[0]; box.max = r.limits[1]; box.value = r.threshold; box.style.width = '90px'; box.setAttribute('aria-label', r.name + ', limit'); cell.append(box, el('span', unit)); }
     else if (r.limits) cell.append(el('span', r.threshold + ' ' + unit));
-    const row = [r.name, cell, el('span', r.severity === 'critical' ? 'Critical' : 'Warning', r.severity), el('span', r.enabled ? 'On' : 'Off', r.enabled ? 'good' : 'quiet')];
+    const row = [r.name, cell, pill(r.severity === 'critical' ? 'Critical' : 'Warning', r.severity), pill(r.enabled ? 'On' : 'Off', r.enabled ? 'good' : '')];
     if (admin) {
       const acts = el('div', undefined, 'acts'), send = (enabled) => async () => {
         message('a-err', ''); try { await api('/api/alert-rules/' + r.metric, 'PUT', { threshold: box ? Number(box.value) : 0, enabled }); await drawAlertRules(); } catch (e) { message('a-err', e.message); }
@@ -378,7 +378,7 @@ async function drawRules() {
       });
     };
     if (r.enabled) add('Save', true); add(r.enabled ? 'Turn off' : 'Turn on', !r.enabled);
-    return [r.database, el('span', r.enabled ? 'On' : 'Off', r.enabled ? 'good' : 'quiet'), ms, el('span', status, r.enabled && r.error ? 'warning' : ''), acts];
+    return [r.database, pill(r.enabled ? 'On' : 'Off', r.enabled ? 'good' : ''), ms, el('span', status, r.enabled && r.error ? 'warning' : ''), acts];
   });
 }
 // Says which queries are missing from the history, and fills the list of databases
@@ -427,7 +427,7 @@ function choose() {
   if (own) { f.start = new Date($('h-from').value).toISOString(); f.end = new Date($('h-to').value).toISOString(); } else f.hours = $('h-hours').value;
   return f;
 }
-const resultOf = (r) => r.outcome === 'stopped' ? el('span', 'Stopped', 'warning') : r.outcome === 'failed' ? el('span', 'Failed', 'critical') : r.outcome === 'ended' ? 'Ended' : 'Finished';
+const resultOf = (r) => r.outcome === 'stopped' ? pill('Stopped', 'warning') : r.outcome === 'failed' ? pill('Failed', 'critical') : r.outcome === 'ended' ? pill('Ended') : pill('Finished', 'good');
 function startOf(r) {
   const t = new Date(r.started), cell = el('div', t.toLocaleDateString([], { dateStyle: 'medium' }), 'nobreak'); cell.append(el('div', t.toLocaleTimeString([], { timeStyle: 'medium' }))); return cell;
 }
@@ -450,8 +450,8 @@ async function searchHistory(fresh) {
   if (!fresh) $('h-rows').prepend(...old);
   found += d.queries.length; $('h-more').hidden = !d.more;
   if (m) $('h-charts').replaceChildren(
-    columns('Queries', m.totals.queries.toLocaleString(), [['Queries', '#008C7A', m.queries]], m, 'in this period'),
-    columns('Sessions', m.totals.sessions.toLocaleString(), [['Sessions', '#008C7A', m.sessions]], m, 'ran these queries'),
+    columns('Queries', m.totals.queries.toLocaleString(), [['Queries', '#0066FF', m.queries]], m, 'in this period'),
+    columns('Sessions', m.totals.sessions.toLocaleString(), [['Sessions', '#000044', m.sessions]], m, 'ran these queries'),
     columns('Stopped or failed', (m.totals.stopped + m.totals.failed).toLocaleString(), [['Failed', '#A3283F', m.failed], ['Stopped', '#B7770D', m.stopped]], m, m.totals.failed.toLocaleString() + ' failed, ' + m.totals.stopped.toLocaleString() + ' stopped'));
 }
 async function openHistory() { try { await drawKept(); await searchHistory(true); } catch (e) { if (me) message('h-err', e.status ? e.message : 'The portal service is not answering.'); } }

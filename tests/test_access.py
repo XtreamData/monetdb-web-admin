@@ -111,6 +111,9 @@ class Access(unittest.TestCase):
             page = self.client().get("/").text
         self.assertIn('<div class="version">1.2.3 (&lt;abc&gt;)</div>', page)
         self.assertNotIn("{{", page)
+        logo = self.client().get("/logo.svg")
+        self.assertEqual((logo.status_code, logo.headers["content-type"]), (200, "image/svg+xml"))
+        self.assertIn("img-src 'self'", logo.headers["content-security-policy"])
 
     def test_viewer_can_only_look(self):
         t, own = self.client("vic"), {"/api/signin", "/api/signout", "/api/me/password"}

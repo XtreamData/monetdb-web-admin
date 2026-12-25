@@ -83,4 +83,4 @@ Names, port and folders are in `/etc/monetdb-webadmin/settings.env`. Run `deploy
 
 ## Licence
 
-[Mozilla Public License 2.0](LICENSE), the same as MonetDB. This project is not part of or endorsed by the MonetDB Foundation.
+[Mozilla Public License 2.0](LICENSE), the same as MonetDB. This project is not part of or endorsed by the MonetDB Foundation. The MonetDB name and logo belong to MonetDB and are not covered by this licence.
