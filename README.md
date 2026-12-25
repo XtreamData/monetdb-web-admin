@@ -12,7 +12,7 @@ A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases:
 - **Alerts:** long queries, little disk space, a disk that fills up quickly, full memory and crashed databases. An Admin sets the limits
 - **Sessions and Queries:** what runs and who is connected. Admins can pause, resume and stop a query
 - **Query History:** ended queries with their session, client and error message, and how many queries, sessions and failures there were over time, all with the same filters. An Admin turns it on and chooses how long to keep it, 90 days by default
-- **Databases:** state, starts, crashes, process, threads and memory
+- **Databases:** state, starts, crashes and memory of each database. Admins can start and stop a database, and turn maintenance mode on and off
 
 - **Sign-in with two roles:** Admin (DBA) can look and act, Viewer (DevOps) can only look
 - **Users, audit log and settings,** for Admins

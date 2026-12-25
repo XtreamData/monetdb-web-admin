@@ -103,7 +103,10 @@ fi
 
 # 5. Database changes and the first Admin, before the portal opens
 as_portal() { ( cd app && PYTHONDONTWRITEBYTECODE=1 runuser -u webadmin -- ../venv/bin/python manage.py "$@" ); }
-if monetdb status testdb 2> /dev/null | grep -qw testdb; then
+testdb=$(monetdb status -l testdb 2> /dev/null || true)
+if ! grep -q "state: running" <<< "$testdb" || ! grep -q "locked: no" <<< "$testdb"; then
+  echo "testdb is not running, or in maintenance mode, so this version is not tried there first."
+else
   echo "Trying the database code in testdb first"
   runuser -u webadmin -- env WEBADMIN_DATABASE=testdb PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/live_testdb.py
   runuser -u webadmin-helper -G monetdb -- env PYTHONDONTWRITEBYTECODE=1 venv/bin/python tests/live_helper.py

@@ -132,6 +132,28 @@ class Access(unittest.TestCase):
         for bad in ("start=x&end=y", "start=2026-05-01T00:00:00Z", "start=2026-05-02T00:00:00Z&end=2026-05-01T00:00:00Z", "outcome=x", "session=-1", "hours=-1"):
             self.assertEqual(t.get("/api/query-history?" + bad).status_code, 400, bad)
 
+    def test_only_an_admin_changes_a_database(self):
+        asked = []
+
+        def helper(do, wait=0, **details):
+            asked.append((do, details))
+            if details["database"] == "webadmin":
+                raise server.helper_client.HelperError("protected", "The portal cannot work without it.")
+            return {"state": "stopped", "maintenance": False}
+        with mock.patch.object(server.helper_client, "ask", helper):
+            for who, code in ((None, 401), ("vic", 403)):
+                t = self.client(who)
+                for action in ("start", "stop", "lock", "release"):
+                    self.assertEqual(t.post("/api/databases/" + action, json={"database": "sales"}).status_code, code)
+            self.assertEqual(asked, [])
+            t = self.client("ada")
+            self.assertEqual(t.post("/api/databases/stop", json={"database": "sales"}).json(), {"state": "stopped", "maintenance": False})
+            self.assertEqual(t.post("/api/databases/lock", json={"database": "webadmin"}).status_code, 403)
+            self.assertEqual(t.post("/api/databases/destroy", json={"database": "sales"}).status_code, 422)
+        self.assertEqual(asked, [("database_stop", {"database": "sales"}), ("database_lock", {"database": "webadmin"})])
+        self.assertEqual([(e["action"], e["outcome"], e["detail"]) for e in self.store.log if "sign" not in e["action"] and e["user"] == "ada"],
+                         [("stop_database", "succeeded", "sales"), ("start_maintenance", "failed", "webadmin")])
+
     def test_wrong_passwords_are_refused_and_then_slowed_down(self):
         t = self.client()
         for _ in range(a.TRIES_PER_PERSON):

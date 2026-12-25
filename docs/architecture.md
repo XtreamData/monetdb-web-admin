@@ -34,7 +34,7 @@ flowchart LR
 
 The portal must see and stop other people's queries, but must never read or change the data in their tables. MonetDB cannot give a login the first without the second: its `sysadmin` role allows everything, and it has no read-only transactions. So the powerful login is kept away from the portal.
 
-1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
+1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, and turn its maintenance mode on and off, but never of `webadmin`. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
 2. **Separate Linux accounts.** The portal runs as `webadmin`, the helper as `webadmin-helper`. The portal cannot read the helper's password, change any program code, or use the `monetdb` command. Nobody can sign in with these accounts.
 3. **A test guards the list.** [`tests/test_helper.py`](../tests/test_helper.py) fails if the helper gets a new action or statement. That needs a decision first.
 4. **Passwords in query texts are hidden** before they leave the helper. The queries of the portal's own database are never shown. This looks for words such as "password" and cannot recognise every secret.
@@ -97,3 +97,10 @@ The tables are in [`sql`](../sql). `manage.py migrate` applies new files in orde
 - **Snapshots:** there is no scheduler.
 - **Log file:** only the `monetdb` user can read it.
 - **Several machines:** possible with remote, merge and replica tables, but you place the data yourself. The history tables already carry a server ID.
+
+## Starting, stopping and maintenance mode
+
+- The helper runs `monetdb start`, `stop`, `lock` or `release` for one database. The backend allows this only to an Admin, and writes it to the audit log.
+- **Stop:** MonetDB asks the database to end and waits 60 seconds (setting `exittimeout`), then forces it. Data that was committed is safe, and is recovered at the next start.
+- **A stopped database starts again as soon as someone connects,** unless it is in maintenance mode. The helper itself never connects to a stopped database.
+- **Maintenance mode** blocks new sign-ins, except of MonetDB's own administrator (`monetdb`). Whoever is connected stays connected. If the helper has no connection yet, queries and sessions of that database cannot be shown.

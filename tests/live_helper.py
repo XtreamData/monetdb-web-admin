@@ -2,6 +2,7 @@
 
 Uses testdb only, and reads and changes no tables. scripts/deploy.sh runs it as the helper's own account.
 """
+import json
 import os
 import sys
 import threading
@@ -26,10 +27,30 @@ db = h.databases
 try:
     db.read_log(DATABASE)
 except h.Refused as e:
-    if e.code != "not_set_up":
+    if e.code not in ("not_set_up", "maintenance", "stopped"):
         sys.exit(f"The helper cannot read the query log of testdb: {e}")
-    print("Monitoring is not set up for testdb, so the helper is not tried.")
+    print(f"The helper is not tried in testdb: {e}")
     sys.exit()
+
+# Maintenance mode: on, new sign-ins refused, and off again. Whoever is connected stays connected.
+locked = h.answer(json.dumps({"do": "database_lock", "database": DATABASE}))
+try:
+    if not (locked["ok"] and locked["maintenance"] and locked["state"] == "running"):
+        sys.exit(f"Maintenance mode could not be turned on: {locked}")
+    try:
+        db._connect(DATABASE).close()
+        sys.exit("The helper could still sign in during maintenance mode.")
+    except h.Refused as e:
+        if e.code != "maintenance":
+            sys.exit(f"During maintenance mode MonetDB gave another answer than expected: {e}")
+    db.read_log(DATABASE)                     # over the connection that was open already
+finally:
+    if locked["ok"]:
+        released = h.answer(json.dumps({"do": "database_release", "database": DATABASE}))
+        if not released["ok"]:
+            sys.exit(f"testdb is still in maintenance mode! Run: monetdb release testdb\n  {released}")
+print("The helper turns maintenance mode on and off.")
+
 other = db._connect(DATABASE)
 other.cursor().execute("SET optimizer = 'default_pipe'")        # so that the queries of this test are logged
 h.LOGIN = "nobody"                            # otherwise the helper leaves out its own queries

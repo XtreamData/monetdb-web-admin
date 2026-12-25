@@ -165,6 +165,13 @@ class Collector(threading.Thread):
             self.latest = reading
             self.waiting.append(reading)
 
+    def note_state(self, name, state, maintenance):
+        """Shows a change at once, and not only after the next reading."""
+        with self.lock:
+            if self.latest and self.latest["databases"]:
+                self.latest = {**self.latest, "databases": [
+                    {**d, "state": state, "maintenance": maintenance} if d["name"] == name else d for d in self.latest["databases"]]}
+
     # storing readings
     def _open(self):
         self.conn = connect()

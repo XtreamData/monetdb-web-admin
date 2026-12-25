@@ -79,7 +79,7 @@ class Alerts:
             try:
                 queries = helper_client.ask("activity", database=d["name"])["queries"]
             except helper_client.HelperError as e:
-                if e.code not in ("not_set_up", "stopped", "unknown", "protected"):
+                if e.code not in ("not_set_up", "stopped", "unknown", "protected", "maintenance", "busy"):
                     unknown.append(f"long_query_minutes:{d['name']}:")
                 continue
             for q in queries:

@@ -88,7 +88,10 @@ class Helper(unittest.TestCase):
 
     def test_the_list_of_actions_and_statements_is_exactly_this(self):
         """If this fails, someone gave the helper more power. That needs a decision, not a changed test."""
-        self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off"})
+        self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off",
+                                          "database_start", "database_stop", "database_lock", "database_release"})
+        self.assertEqual([command for command, _ in h.DATABASE_COMMANDS.values()],
+                         [["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"]])
         self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items()},
                          {"role": "SET", "plan": "SET", "recent": "SELECT", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
                           "log_on": "CALL", "log_off": "CALL", "log_empty": "CALL", "log_texts": "SELECT", "log_calls": "SELECT"})
@@ -108,6 +111,7 @@ class Helper(unittest.TestCase):
             code = f.read()
         self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ["SQL[key]", "SQL[key]"])
         self.assertEqual(re.findall(r"subprocess\.\w+\((\w+)", code), ["LOG_COMMAND", "STATUS_COMMAND"])
+        self.assertEqual(re.findall(r"subprocess\.\w+\((\[.*?\])", code), ["[*command, name]"])
         self.assertEqual(h.LOG_COMMAND[:3], ["monetdbd", "get", "logfile"])
 
     def test_sql_from_the_portal_is_never_run(self):
@@ -284,6 +288,65 @@ class Helper(unittest.TestCase):
         r = self.ask(do="activity", database="sales")
         self.assertEqual([q["tag"] for q in r["queries"]], [100, *range(11, h.SHOW_RECENT + 11)])
         self.assertEqual(set(r["queries"][0]), set(r["queries"][1]))
+
+    def change(self, action, name="sales", locked=False, state="running", reply=(0, "", "")):
+        """Asks for an action while `monetdb` is imitated. Returns the answer and the commands that were run."""
+        now, ran = {"state": state, "locked": locked}, []
+
+        def run(command, **_):
+            ran.append(command)
+            if isinstance(reply, Exception):
+                raise reply
+            if not reply[0]:
+                now.update({"start": {"state": "running"}, "stop": {"state": "stopped"}, "lock": {"locked": True}, "release": {"locked": False}}[command[1]])
+            return mock.Mock(returncode=reply[0], stdout=reply[1], stderr=reply[2])
+        h.databases.status = lambda: f"{name}:\n  state: {now['state']}\n  locked: {'yes' if now['locked'] else 'no'}\nwebadmin:\n  state: running\n  locked: no\n"
+        with mock.patch.object(h.subprocess, "run", run):
+            return self.ask(do="database_" + action, database=name), ran
+
+    def test_start_stop_and_maintenance(self):
+        for action, before, after in (("start", {"state": "stopped"}, ("running", False)), ("start", {"state": "crashed", "locked": True}, ("running", True)),
+                                      ("stop", {}, ("stopped", False)), ("lock", {}, ("running", True)), ("lock", {"state": "stopped"}, ("stopped", True)),
+                                      ("release", {"locked": True}, ("running", False))):
+            r, ran = self.change(action, **before)
+            self.assertEqual((r.get("ok"), r.get("state"), r.get("maintenance")), (True, *after), (action, r))
+            self.assertEqual(ran, [["monetdb", action, "sales"]])
+        for action, before in (("start", {}), ("stop", {"state": "stopped"}), ("lock", {"locked": True}), ("release", {})):
+            r, ran = self.change(action, **before)
+            self.assertEqual((r.get("code"), ran), ("gone", []), action)
+
+    def test_a_database_that_may_not_be_changed(self):
+        for name, code in (("webadmin", "protected"), ("none", "unknown"), ("-a", "unknown"), ("*", "unknown"), ("sales old", "unknown"), (None, "unknown"), (["sales"], "unknown")):
+            with mock.patch.object(h.subprocess, "run", side_effect=AssertionError("ran")):
+                for action in h.DATABASE_COMMANDS:
+                    self.assertEqual(self.ask(do="database_" + action, database=name)["code"], code, (action, name))
+        r, ran = self.change("stop", name="-a")
+        self.assertEqual((r["code"], ran), ("unknown", []))
+
+    def test_changing_a_database_can_go_wrong(self):
+        r, _ = self.change("start", state="stopped", reply=(1, "starting database 'sales'... FAILED", "start: no space left"))
+        self.assertEqual((r["code"], r["error"]), ("failed", "start: no space left"))
+        r, _ = self.change("stop", reply=h.subprocess.TimeoutExpired("monetdb", 1))
+        self.assertEqual(r["code"], "slow")
+        self.assertFalse(h.databases.busy)
+        h.databases.busy.add("sales")
+        r, ran = self.change("stop")
+        self.assertEqual((r["code"], ran), ("busy", []))
+        self.assertEqual(self.ask(do="activity", database="sales")["code"], "busy")
+
+    def test_a_stopped_database_is_not_started_by_the_helper(self):
+        self.new()
+        fresh, known = h.databases, h.databases.logs["sales"]
+        connections = fresh._connect.call_count
+        fresh.connections["sales"].close.side_effect = OSError("broken already")
+        r, _ = self.change("stop")
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(fresh.connections)
+        fresh.look("sales", known)
+        with self.assertRaises(h.Refused):    # a request that was let in just before the stop
+            fresh.run("sales", ("queue",))
+        self.assertEqual(self.ask(do="history", database="sales", minimum_ms=0)["code"], "stopped")
+        self.assertEqual(fresh._connect.call_count, connections)
 
     def test_addresses(self):
         self.assertEqual([h.address(x) for x in ("[127.0.0.1]:41640", "[::ffff:192.0.2.7]:5", "[2001:db8::1]:9", "<UNIX SOCKET>", None, "")],

@@ -426,7 +426,8 @@ def history(range: str = "1h", _=Depends(viewer)):
 
 # --- queries and sessions (Viewer looks, Admin acts) ------------------------------------------
 
-HELPER_STATUS = {"unknown": 404, "protected": 403, "stopped": 409, "gone": 409, "not_set_up": 409, "invalid": 400}
+HELPER_STATUS = {"unknown": 404, "protected": 403, "stopped": 409, "gone": 409, "not_set_up": 409, "invalid": 400,
+                 "maintenance": 409, "busy": 409}
 
 
 def ask_helper(do, **details):
@@ -458,6 +459,29 @@ def change_query(action: Literal["pause", "resume", "stop"], body: QueryAction, 
         raise
     auth.note(a.entry(me["user_name"], f"{action}_query", detail=f"{what}  {done['query'] or ''}"[:4000],
                       address=address(request)))
+
+
+# --- whole databases (Admin only) ---------------------------------------------------------------
+
+DATABASE_ACTIONS = {"start": "start_database", "stop": "stop_database", "lock": "start_maintenance", "release": "end_maintenance"}
+
+
+class DatabaseAction(Body):
+    database: str = Field(max_length=255)
+
+
+@app.post("/api/databases/{action}")
+def change_database(action: Literal["start", "stop", "lock", "release"], body: DatabaseAction, request: Request, me=Depends(admin)):
+    entry = dict(action=DATABASE_ACTIONS[action], detail=body.database, address=address(request))
+    try:
+        # A little longer than the helper waits for MonetDB
+        now = ask_helper(f"database_{action}", wait=200, database=body.database)
+    except HTTPException as e:
+        auth.note(a.entry(me["user_name"], outcome="failed", error=e.detail, **entry))
+        raise
+    auth.note(a.entry(me["user_name"], **entry))
+    collector.note_state(body.database, now["state"], now["maintenance"])
+    return now
 
 
 @app.get("/api/query-log")

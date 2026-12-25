@@ -12,10 +12,10 @@ class HelperError(Exception):
         self.code = code
 
 
-def ask(do, **details):
+def ask(do, wait=40, **details):
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(40)
+            s.settimeout(wait)
             s.connect(SOCKET)
             s.sendall(json.dumps({"do": do, **details}).encode() + b"\n")
             with s.makefile("rb") as f:

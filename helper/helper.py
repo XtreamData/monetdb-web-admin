@@ -63,6 +63,13 @@ SQL = {
     "log_calls": "SELECT id, \"start\", \"stop\", tuples, run, ship, cpu, io FROM sys.querylog_calls",
 }
 STATUS_COMMAND = ["monetdb", "status", "-l"]
+# What an Admin can do with a whole database: the command, and the text when it makes no sense now
+DATABASE_COMMANDS = {
+    "start": (["monetdb", "start"], "This database is already running."),
+    "stop": (["monetdb", "stop"], "This database is not running."),
+    "lock": (["monetdb", "lock"], "This database is already in maintenance mode."),
+    "release": (["monetdb", "release"], "This database is not in maintenance mode.")}
+COMMAND_SECONDS = 180                         # stopping can take a minute, and starting longer after a crash
 LOG_COMMAND = ["monetdbd", "get", "logfile", DBFARM]            # where MonetDB writes its server log
 DATABASE_NAME = re.compile(r"[A-Za-z0-9_-]{1,255}")
 SECRET = re.compile(r"passw|passphrase|secret|token|credential|api_?key", re.I)
@@ -193,6 +200,7 @@ class Databases:
     def __init__(self):
         self.guard, self.locks, self.connections, self.answers = threading.Lock(), {}, {}, {}
         self.logs = {}                        # per database: what is known of its query log
+        self.busy = set()                     # databases that are being started, stopped, locked or released
 
     @staticmethod
     def status():
@@ -201,15 +209,23 @@ class Databases:
             raise Refused("failed", (r.stderr.strip() or "monetdb status failed")[:500])
         return r.stdout
 
-    def check(self, name):
-        if not isinstance(name, str) or not DATABASE_NAME.fullmatch(name):
+    def state(self, name):
+        """Returns the state of a database that exists, and whether it is in maintenance mode."""
+        if not isinstance(name, str) or not DATABASE_NAME.fullmatch(name) or name.startswith("-"):
             raise Refused("unknown", "There is no such database.")
+        found = re.search(rf"^{re.escape(name)}:\n((?:[ \t].*(?:\n|$))*)", self.status(), re.M)
+        if not found:
+            raise Refused("unknown", "There is no such database.")
+        state = re.search(r"^[ \t]+state: (\w+)", found[1], re.M)
+        return state[1] if state else "unknown", bool(re.search(r"^[ \t]+locked: yes", found[1], re.M))
+
+    def check(self, name):
         if name == PORTAL_DATABASE:
             raise Refused("protected", "This is the portal's own database. Its queries are not shown.")
-        state = re.search(rf"^{re.escape(name)}:\n(?:[ \t].*\n)*?[ \t]+state: (\w+)", self.status(), re.M)
-        if not state:
-            raise Refused("unknown", "There is no such database.")
-        if state[1] != "running":              # connecting would start it
+        state, _ = self.state(name)
+        if name in self.busy:
+            raise Refused("busy", "This database is being started, stopped or changed. Try again in a moment.")
+        if state != "running":                 # connecting would start it
             raise Refused("stopped", "This database is not running.")
 
     def lock(self, name):
@@ -225,6 +241,9 @@ class Databases:
         except pymonetdb.Error as e:
             if "invalid credentials" in str(e).lower():
                 raise Refused("not_set_up", "Monitoring is not set up for this database.") from None
+            if "maintenance" in str(e).lower():
+                raise Refused("maintenance", "This database is in maintenance mode, and then only MonetDB's administrator"
+                                             " can sign in. So its queries and sessions cannot be shown.") from None
             raise
         conn.settimeout(15)
         try:
@@ -240,7 +259,10 @@ class Databases:
         for attempt in (1, 2):
             fresh = name not in self.connections
             try:
-                conn = self.connections.get(name) or self.connections.setdefault(name, self._connect(name))
+                if fresh:
+                    self.check(name)          # once more, because it may have been stopped a moment ago
+                    self.connections[name] = self._connect(name)
+                conn = self.connections[name]
                 out = []
                 for key, *args in steps:
                     cur = conn.cursor()
@@ -533,6 +555,46 @@ def change_query(action):
     return do
 
 
+def change_database(action):
+    command, no_sense = DATABASE_COMMANDS[action]
+
+    def do(request):
+        name = request.get("database")
+        if name == PORTAL_DATABASE:
+            raise Refused("protected", "This is the portal's own database. The portal cannot work without it.")
+        with databases.guard:
+            state, maintenance = databases.state(name)
+            if name in databases.busy:
+                raise Refused("busy", "This database is being started, stopped or changed. Try again in a moment.")
+            if (state == "running", state != "running", maintenance, not maintenance)[list(DATABASE_COMMANDS).index(action)]:
+                raise Refused("gone", no_sense)
+            databases.busy.add(name)
+        try:
+            if action == "stop":              # our own connection must not start it again
+                with databases.lock(name):
+                    conn = databases.connections.pop(name, None)
+                    try:
+                        if conn:
+                            conn.close()
+                    except Exception:         # it was broken already
+                        pass
+            databases.answers.pop(name, None)
+            log.info("%s: %s", name, action)
+            try:
+                r = subprocess.run([*command, name], capture_output=True, text=True, timeout=COMMAND_SECONDS, cwd="/")
+            except subprocess.TimeoutExpired:
+                raise Refused("slow", "MonetDB is still busy with this. Look at the state in a moment.") from None
+            if r.returncode:
+                reason = (r.stderr.strip() or r.stdout.strip() or "MonetDB did not say why.")[:500]
+                log.warning("%s: %s failed: %s", name, action, reason)
+                raise Refused("failed", reason)
+            state, maintenance = databases.state(name)
+            return {"state": state, "maintenance": maintenance}
+        finally:
+            databases.busy.discard(name)
+    return do
+
+
 def do_history(request):
     name, minimum = request.get("database"), request.get("minimum_ms")
     if type(minimum) is not int or not 0 <= minimum <= 86400000:
@@ -555,7 +617,8 @@ def do_history_off(request):
 # Everything the portal can ask for
 ACTIONS = {"status": do_status, "activity": do_activity,
            "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
-           "history": do_history, "history_off": do_history_off}
+           "history": do_history, "history_off": do_history_off,
+           **{f"database_{action}": change_database(action) for action in DATABASE_COMMANDS}}
 
 
 def answer(line):
