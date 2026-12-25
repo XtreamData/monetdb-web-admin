@@ -93,7 +93,7 @@ class Helper(unittest.TestCase):
         self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off",
                                           "database_start", "database_stop", "database_lock", "database_release",
                                           "settings", "change_settings", "create",
-                                          "database_kill", "delete"})
+                                          "database_kill", "delete", "server"})
         self.assertEqual(list(h.MONETDB.values()), [["monetdb", "create"], ["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"],
                                                     ["monetdb", "set"], ["monetdb", "inherit"], ["monetdb", "get", "all"], ["monetdb", "kill"],
                                                     ["monetdb", "destroy", "-f"], ["monetdb", "snapshot", "create"], ["monetdb", "snapshot", "list"]])
@@ -122,7 +122,8 @@ class Helper(unittest.TestCase):
         with open(os.path.join(ROOT, "helper", "helper.py")) as f:
             code = f.read()
         self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ["SQL[key]", "SQL[key]", 'SQL["first_password"]', 'SQL["add_login"]', 'SQL["add_rights"]'])
-        self.assertEqual(re.findall(r"subprocess\.\w+\((\w+)", code), ["LOG_COMMAND", "STATUS_COMMAND"])
+        self.assertEqual(re.findall(r"subprocess\.\w+\((\w+)", code), ["LOG_COMMAND", "STATUS_COMMAND", "SERVER_COMMAND"])
+        self.assertEqual(h.SERVER_COMMAND[:3], ["monetdbd", "get", "all"])
         self.assertEqual(re.findall(r"subprocess\.\w+\((\[.*?\])", code), ["[*MONETDB[action]"])
         self.assertEqual(h.LOG_COMMAND[:3], ["monetdbd", "get", "logfile"])
 
@@ -480,6 +481,19 @@ class Helper(unittest.TestCase):
 
     def set(self, new, was, **more):
         return self.ask(**{"do": "change_settings", "database": "sales", "new": new, "was": was, "restart": True, **more})
+
+    def test_settings_of_the_server(self):
+        text = ("   property            value\nhostname         db01\nstatus           monetdbd[7] 11.55.11 (Dec2025-SP5) is serving this dbfarm\n"
+                "listenaddr       localhost\nport             50000\ncontrol          no\npassphrase       {SHA512}abc\nsnapshotdir      <unset>\nlogfile          /a b/x.log\n")
+        with mock.patch.object(h.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=text, stderr="")) as run:
+            r = self.ask(do="server", listenaddr="all")
+        self.assertEqual(run.call_args[0][0], h.SERVER_COMMAND)
+        self.assertEqual((r["version"], r["passphrase"], set(r["settings"])), ("11.55.11 (Dec2025-SP5)", True, set(h.SERVER_SETTINGS)))
+        self.assertEqual([r["settings"][k] for k in ("port", "snapshotdir", "logfile", "discovery")], ["50000", None, "/a b/x.log", None])
+        self.assertNotIn("SHA512", str(r))
+        for bad in (mock.Mock(returncode=1, stdout="", stderr="no"), mock.Mock(returncode=0, stdout="", stderr="")):
+            with mock.patch.object(h.subprocess, "run", return_value=bad), self.assertLogs(h.log):
+                self.assertEqual(self.ask(do="server")["code"], "failed")
 
     def test_reading_settings(self):
         self.monetdb(own={"nclients": "64"})

@@ -62,7 +62,11 @@ now = next(s["value"] if s["own"] else None for s in settings["settings"] if s["
 refused = h.answer(json.dumps({"do": "change_settings", "database": DATABASE, "new": {"nclients": "65"}, "was": {"nclients": now}}))
 if refused.get("code") != "running":
     sys.exit(f"Settings of a running database should need a restart, but the helper answers: {refused}")
-print("The helper reads the settings of a database.")
+server = h.answer(json.dumps({"do": "server"}))
+missing = [key for key in ("listenaddr", "port", "control", "dbfarm", "logfile") if not server.get("settings", {}).get(key)]
+if missing or not server["version"]:
+    sys.exit(f"The helper cannot read these settings of the server: {missing}\n  {server}")
+print("The helper reads the settings of a database and of the server.")
 
 other = db._connect(DATABASE)
 other.cursor().execute("SET optimizer = 'default_pipe'")        # so that the queries of this test are logged

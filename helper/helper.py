@@ -87,6 +87,10 @@ SETTINGS = {"memmaxsize": (1024 ** 3, MEMORY), "nclients": (10, 2000), "nthreads
 LONG_SECONDS = 4 * 3600                       # a snapshot of a large database, and deleting it
 COMMAND_SECONDS = 180                         # stopping can take a minute, and starting longer after a crash
 LOG_COMMAND = ["monetdbd", "get", "logfile", DBFARM]            # where MonetDB writes its server log
+SERVER_COMMAND = ["monetdbd", "get", "all", DBFARM]             # settings of the whole server, read only
+# What the portal may see of them. The passphrase is not in this list: only whether there is one
+SERVER_SETTINGS = ("listenaddr", "port", "control", "discovery", "exittimeout", "keepalive", "dbfarm", "snapshotdir",
+                   "snapshotcompression", "logfile", "loglevel")
 DATABASE_NAME = re.compile(r"[A-Za-z0-9_-]{1,255}")
 NEW_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
 SECRET = re.compile(r"passw|passphrase|secret|token|credential|api_?key", re.I)
@@ -548,6 +552,21 @@ def do_status(_):
     return {"text": databases.status()}
 
 
+def do_server(_):
+    try:
+        r = subprocess.run(SERVER_COMMAND, capture_output=True, text=True, timeout=10, cwd="/")
+    except (OSError, subprocess.SubprocessError):
+        raise Refused("failed", "MonetDB does not give its settings.") from None
+    found = dict(line.split(None, 1) for line in r.stdout.splitlines()[1:] if len(line.split(None, 1)) == 2)
+    if r.returncode or "port" not in found:
+        log.warning("cannot read the server settings: %s", r.stderr.strip()[:300])
+        raise Refused("failed", "MonetDB does not give its settings.")
+    found = {key: value.strip() for key, value in found.items()}
+    version = re.search(r"\] (.+) is serving", found.get("status", ""))
+    return {"version": version[1] if version else None, "passphrase": found.get("passphrase", "<unset>") != "<unset>",
+            "settings": {key: None if found.get(key) in (None, "<unset>") else found[key] for key in SERVER_SETTINGS}}
+
+
 def do_activity(request):
     name = request.get("database")
     databases.check(name)
@@ -870,7 +889,7 @@ def do_history_off(request):
 
 
 # Everything the portal can ask for
-ACTIONS = {"status": do_status, "activity": do_activity,
+ACTIONS = {"status": do_status, "server": do_server, "activity": do_activity,
            "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
            "history": do_history, "history_off": do_history_off,
            **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},

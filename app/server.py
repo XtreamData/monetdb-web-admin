@@ -366,6 +366,11 @@ def settings_preview(days: int, _=Depends(admin)):
         raise HTTPException(503, "The query history is not reachable.") from None
 
 
+@app.get("/api/server-settings")
+def server_settings(_=Depends(admin)):
+    return ask_helper("server")
+
+
 @app.put("/api/settings")
 def save_settings(body: Settings, request: Request, me=Depends(admin)):
     saved(lambda: store.save_setting("query_history_days", str(body.query_history_days), me["user_name"], a.entry(

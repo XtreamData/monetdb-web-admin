@@ -117,7 +117,7 @@ class Access(unittest.TestCase):
         for method, path in self.routes():
             if method != "GET" and path not in own:
                 self.assertEqual(t.request(method, path, json={}).status_code, 403, f"{method} {path}")
-        for path in ("/api/users", "/api/audit", "/api/settings", "/api/settings/preview?days=1"):
+        for path in ("/api/users", "/api/audit", "/api/settings", "/api/settings/preview?days=1", "/api/server-settings"):
             self.assertEqual(t.get(path).status_code, 403, path)
         self.assertTrue(any(e["action"] == "refused" and e["user"] == "vic" for e in self.store.log))
 

@@ -324,14 +324,14 @@ function openPage() {
   const p = page(); $('secret').hidden = true; $('secret').replaceChildren();
   ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; closeNew();
   ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
-  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
+  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
   else if (p !== 'password') refresh();
 }
 
 function showSignIn(why) {
   closeNew(); me = null; nowData = null; ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
-  ['a-now', 'a-rules', 'a-past', 'h-rules', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
+  ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
 }
 function start(user) {
   me = user; $('signin').hidden = true; $('shell').hidden = false; $('si-pass').value = '';
@@ -536,6 +536,32 @@ $('audit-more').addEventListener('click', () => drawAudit(false));
 let days = null, asking = 0;
 async function drawSettings() {
   try { const d = await api('/api/settings'); days = d.query_history_days; $('set-days').value = days; $('set-hint').textContent = 'The default is ' + d.default_query_history_days + ' days. Older queries are removed once a day.'; $('set-last').textContent = d.last_clean_up ? 'Last clean-up: ' + when(d.last_clean_up.at) + ', ' + d.last_clean_up.removed.toLocaleString() + ' queries older than ' + d.last_clean_up.days + ' days removed.' : 'No clean-up has run yet.'; } catch (e) { message('set-err', e.message); }
+}
+// Settings of the MonetDB server, for looking only
+const SERVER = [
+  ['listenaddr', 'Network address', 'From where people can connect. "localhost" means only from the server itself.'],
+  ['port', 'Port', 'Where programs connect to MonetDB.'],
+  ['control', 'Remote control', 'Whether databases can be managed over the network. The portal does not need it.', (v, d) => (v === 'yes' ? 'On' : v === 'no' ? 'Off' : v) + (v === 'yes' ? d.passphrase ? ', with a passphrase' : ', no passphrase' : '')],
+  ['discovery', 'Discovery', 'Whether this server tells other MonetDB servers on the network about its databases.', (v) => v === 'yes' ? 'On' : v === 'no' ? 'Off' : v],
+  ['exittimeout', 'Wait before forcing a stop', 'How long a database gets to stop by itself.', (v) => v + ' seconds'],
+  ['keepalive', 'Connection check', 'How often MonetDB checks whether an idle connection still works.', (v) => v + ' seconds'],
+  ['dbfarm', 'Folder of the databases', 'All databases are in here.'],
+  ['snapshotdir', 'Folder of the snapshots', 'Without it, MonetDB cannot take snapshots.'],
+  ['snapshotcompression', 'Snapshot files', 'How snapshots are packed.'],
+  ['logfile', 'Server log', 'MonetDB writes starts, stops and errors here.'],
+  ['loglevel', 'Log level', 'How much MonetDB writes in the server log.']];
+async function drawServer() {
+  message('v-err', ''); let d;
+  try { d = await api('/api/server-settings'); } catch (e) { if (me) { $('v-rows').replaceChildren(); $('v-warn').replaceChildren(); message('v-err', e.status ? e.message : 'The portal service is not answering.'); } return; }
+  if (!me) return;
+  const v = d.settings, warn = [];
+  if (v.control === 'yes') warn.push('Remote control is on. Whoever has the passphrase can create and delete databases over the network, outside the portal and its Audit Log.');
+  if (!['localhost', '127.0.0.1', '::1'].includes(v.listenaddr)) warn.push('Other computers can connect to MonetDB directly. Check that this is meant, and that only the right computers can reach it.');
+  if (v.discovery === 'yes') warn.push('Discovery is on, so this server announces its databases on the network.');
+  if (!v.snapshotdir) warn.push('There is no folder for snapshots. MonetDB cannot take any, so the portal cannot delete a database either.');
+  $('v-warn').replaceChildren(...warn.map((t) => { const r = el('div', undefined, 'row'); r.append(el('b', 'Warning', 'warning'), el('span', t)); return r; }));
+  const row = (name, value, text) => { const tr = el('tr'), td = el('td', value); td.style.overflowWrap = 'anywhere'; tr.append(el('td', name), td, el('td', text, 'quiet')); return tr; };
+  $('v-rows').replaceChildren(row('Version', d.version || 'Not known', 'The version of MonetDB that runs now.'), ...SERVER.map(([key, name, text, show]) => row(name, v[key] == null ? 'Not set' : show ? show(v[key], d) : v[key], text)));
 }
 $('set-days').addEventListener('input', async () => {
   const n = Number($('set-days').value), turn = ++asking; message('set-ok', '');

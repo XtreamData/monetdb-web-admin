@@ -165,7 +165,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div class="card"><div class="scroll"><table><thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Action</th><th scope="col">Result</th><th scope="col">From</th><th scope="col" style="width:50%">Detail</th></tr></thead><tbody id="audit-rows"></tbody></table></div><button class="btn" id="audit-more" type="button" hidden>Show older</button></div>
 </section>
 <section data-page="settings" hidden>
-<header><div><h1>Settings</h1><div class="sub">Settings of this portal</div></div></header>
+<header><div><h1>Settings</h1><div class="sub">Settings of this portal, and of the MonetDB server</div></div></header>
 <form class="card form" id="settings-form" style="max-width:none">
 <h2>Query history</h2>
 <label style="max-width:240px">Keep for, days<input id="set-days" type="number" min="1" max="3650" required></label>
@@ -178,6 +178,9 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div class="card"><h2>Collecting query history</h2><p class="hint">Choose the databases whose queries are kept. Enter 0 to keep every query. A higher number keeps only queries that took at least that long, which saves space on a busy database. Failed and stopped queries are always kept.</p>
 <p class="err" id="c-err" role="alert" hidden></p>
 <div class="scroll"><table><thead><tr><th scope="col">Database</th><th scope="col">Collecting</th><th scope="col">At least, ms</th><th scope="col" style="width:45%">Status</th><th scope="col">Actions</th></tr></thead><tbody id="h-rules"></tbody></table></div></div>
+<div class="card"><h2>MonetDB Server</h2><p class="hint">Settings for all databases on this server. They can be seen here, but not changed.</p>
+<div id="v-warn"></div><p class="err" id="v-err" role="alert" hidden></p>
+<div class="scroll"><table><thead><tr><th scope="col" style="width:24%">Setting</th><th scope="col">Value</th><th scope="col" style="width:46%">What it does</th></tr></thead><tbody id="v-rows"></tbody></table></div></div>
 </section>
 <section data-page="password" hidden>
 <header><div><h1>Change Password</h1><div class="sub" id="pw-why"></div></div></header>
