@@ -83,12 +83,13 @@ try:
     facts += ["After:"] + log_facts() + [
         f"test queries in the list of recent queries: {listed}",
         f"kept by the helper: {len(known.texts)} texts, {known.seen} times, highest number {max(known.texts, default=None)}",
-        f"handed over: {[(q['id'], q['outcome'], q['query'][:60]) for q in found]}"]
+        f"handed over: {[(q['id'], q['outcome'], q['session'], q['login'], q['query'][:60]) for q in found]}"]
 finally:
     db.run(DATABASE, ("log_off",))            # the running helper turns it on again if it needs it
     other.close()
-got = {name: [(q["outcome"], q["session"] is not None, q["login"] is not None) for q in found if q["query"].rstrip("; \n") == sql]
-       for name, sql in (("good", GOOD), ("fails", FAILS), ("stopped", STOPPED))}
+# MonetDB keeps query texts in lower case, so look for the name in the text
+got = {name: [(q["outcome"], q["session"] is not None, q["login"] is not None) for q in found if f"as live_{name} " in q["query"].lower()]
+       for name in ("good", "fails", "stopped")}
 want = {"good": [(None, True, True)], "fails": [("failed", True, True)], "stopped": [("stopped", True, True)]}
 if got != want:
     sys.exit(f"The helper does not see what it should.\n  expected {want}\n  found    {got}\n  messages {errors}\n  " + "\n  ".join(facts))

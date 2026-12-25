@@ -55,6 +55,7 @@ What it does not cover:
 - The helper empties MonetDB's log after 2,000 rows, because it grows without limit. If you use this log yourself, leave history off for that database.
 - Queries that finish while the log is emptied, or just before a database stops, can be missing. At most 5,000 a minute are kept per database: first what failed or was stopped, then the slowest.
 - Older queries and alerts are removed once a day, after the period in Settings. The audit log keeps the text of queries that an Admin paused, resumed or stopped.
+- MonetDB keeps query texts in lower case, so that is how they are shown.
 - Query texts can hold business data. Everyone who can sign in can read them.
 
 ## Alerts
