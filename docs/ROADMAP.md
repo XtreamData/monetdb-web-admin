@@ -11,7 +11,7 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | 5. Storage and table maintenance | 0 of 2 | `░░░░░░░░░░` |
 | 6. Alerts and logs | 0 of 4 | `░░░░░░░░░░` |
 | 7. Version 1.0 | 1 of 4 | `██░░░░░░░░` |
-| 8. Snapshots | 0 of 3 | `░░░░░░░░░░` |
+| 8. Snapshots | 0 of 4 | `░░░░░░░░░░` |
 
 ## 1. Foundation
 
@@ -88,3 +88,4 @@ Take, schedule, copy and restore snapshots. Comes after the other milestones, de
 - [ ] Take, restore and remove snapshots ([#26](https://github.com/XtreamData/monetdb-web-admin/issues/26))
 - [ ] Snapshot schedule and how many to keep ([#27](https://github.com/XtreamData/monetdb-web-admin/issues/27))
 - [ ] Copy snapshots to another disk or machine ([#28](https://github.com/XtreamData/monetdb-web-admin/issues/28))
+- [ ] Choose the snapshot folder in Settings ([#37](https://github.com/XtreamData/monetdb-web-admin/issues/37))
