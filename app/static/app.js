@@ -255,20 +255,22 @@ async function drawKept() {
   });
   message('h-note', notes.length ? notes.join(' ') + (me.role === 'admin' ? ' You can change this in Settings.' : ' An Admin can change this in Settings.') : '');
 }
-// Columns over time. parts: [name, colour, numbers], stacked from the bottom up
-function columns(name, total, parts, d, word) {
-  const n = d.queries.length, sums = d.queries.map((_, i) => parts.reduce((a, p) => a + p[2][i], 0)), top = Math.max(1, ...sums);
+// Numbers over time, drawn like the charts in Overview. parts: [name, colour, numbers], one line each
+function counts(name, total, parts, d, word) {
+  const n = d.queries.length, sums = d.queries.map((_, i) => parts.reduce((a, p) => a + p[2][i], 0)), top = Math.max(1, ...parts.flatMap((p) => p[2]));
   const card = el('div', undefined, 'card'), val = el('div', '', 'val'), at = el('div', '', 'small quiet'), plot = el('div', undefined, 'plot'), y = el('div', undefined, 'y'), right = el('div');
   right.style.cssText = 'flex:1;min-width:0'; y.append(el('span', top.toLocaleString()), el('span', '0'));
   const area = el('div', undefined, 'area'), cross = el('div', undefined, 'cross'), x = el('div', undefined, 'x'), ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
   const from = (i) => +new Date(d.start) + i * d.step * 1000, day = d.step >= 86400;
   x.append(el('span', when(from(0))), el('span', when(Math.min(from(n), Date.now()))));
   svg.setAttribute('viewBox', '0 0 ' + n + ' 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', name + ', ' + total);
-  sums.forEach((_, i) => {
-    let up = 0; parts.forEach(([, colour, list]) => {
-      if (!list[i]) return; const r = document.createElementNS(ns, 'rect'), h = Math.max(2, 100 * list[i] / top);
-      Object.entries({ x: i + 0.1, width: 0.8, y: 100 - up - h, height: h, fill: colour }).forEach(([k, v]) => r.setAttribute(k, v)); svg.append(r); up += h;
-    });
+  const shown = n > 1 && !sums[n - 1] && from(n) > Date.now() ? n - 1 : n;   // the last step has only just begun
+  parts.forEach(([, colour, list]) => {
+    const line = 'M' + list.slice(0, shown).map((v, i) => (i + 0.5) + ' ' + (100 - 100 * v / top).toFixed(2)).join('L') + (shown === 1 ? 'h.01' : '');
+    const fill = document.createElementNS(ns, 'path'), path = document.createElementNS(ns, 'path');
+    Object.entries({ d: line + 'V100H.5Z', fill: colour, 'fill-opacity': '.1' }).forEach(([k, v]) => fill.setAttribute(k, v));
+    Object.entries({ d: line, fill: 'none', stroke: colour, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }).forEach(([k, v]) => path.setAttribute(k, v));
+    svg.append(fill, path);
   });
   const show = (i) => {
     val.textContent = i == null ? total : sums[i].toLocaleString();
@@ -301,9 +303,9 @@ async function searchHistory(fresh) {
   if (!fresh) $('h-rows').prepend(...old);
   found += d.queries.length; $('h-more').hidden = !d.more;
   if (m) $('h-charts').replaceChildren(
-    columns('Queries', m.totals.queries.toLocaleString(), [['Queries', '#008C7A', m.queries]], m, 'in this period'),
-    columns('Sessions', m.totals.sessions.toLocaleString(), [['Sessions', '#008C7A', m.sessions]], m, 'ran these queries'),
-    columns('Stopped or failed', (m.totals.stopped + m.totals.failed).toLocaleString(), [['Failed', '#A3283F', m.failed], ['Stopped', '#B7770D', m.stopped]], m, m.totals.failed.toLocaleString() + ' failed, ' + m.totals.stopped.toLocaleString() + ' stopped'));
+    counts('Queries', m.totals.queries.toLocaleString(), [['Queries', '#008C7A', m.queries]], m, 'in this period'),
+    counts('Sessions', m.totals.sessions.toLocaleString(), [['Sessions', '#008C7A', m.sessions]], m, 'ran these queries'),
+    counts('Stopped or failed', (m.totals.stopped + m.totals.failed).toLocaleString(), [['Failed', '#A3283F', m.failed], ['Stopped', '#B7770D', m.stopped]], m, m.totals.failed.toLocaleString() + ' failed, ' + m.totals.stopped.toLocaleString() + ' stopped'));
 }
 async function openHistory() { try { await drawKept(); await searchHistory(true); } catch (e) { if (me) message('h-err', e.status ? e.message : 'The portal service is not answering.'); } }
 $('h-hours').addEventListener('change', () => {
