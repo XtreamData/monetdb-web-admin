@@ -172,6 +172,13 @@ class Collector(threading.Thread):
                 self.latest = {**self.latest, "databases": [
                     {**d, "state": state, "maintenance": maintenance} if d["name"] == name else d for d in self.latest["databases"]]}
 
+    def note_new(self, name, status):
+        """Shows a new database at once."""
+        new = [{**d, "pid": None, "cpu_pct": None, "resident": None, "mapped": None, "threads": None} for d in parse_status(status) if d["name"] == name]
+        with self.lock:
+            if self.latest and self.latest["databases"] is not None and name not in [d["name"] for d in self.latest["databases"]]:
+                self.latest = {**self.latest, "databases": self.latest["databases"] + new}
+
     # storing readings
     def _open(self):
         self.conn = connect()

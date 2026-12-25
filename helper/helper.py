@@ -7,6 +7,7 @@ It runs under its own Linux account, so the portal cannot read its password or c
 import collections
 import contextlib
 import datetime as dt
+import hashlib
 import json
 import logging
 import os
@@ -28,6 +29,7 @@ CREDENTIALS = os.environ.get("WEBADMIN_HELPER_CREDENTIALS", "/etc/monetdb-webadm
 PORTAL_ACCOUNT = os.environ.get("WEBADMIN_PORTAL_ACCOUNT", "webadmin")
 PORTAL_DATABASE = "webadmin"                  # its queries hold password hashes, so nobody sees them
 LOGIN = "webadmin_helper"
+FIRST = "monetdb"                              # the administrator of a new database, and also its password
 DBFARM = os.environ.get("WEBADMIN_DBFARM", "/var/monetdb5/dbfarm")
 LONGEST_TEXT = 10000                         # characters kept of a query in the history
 EMPTY_AT = 2000                               # rows in MonetDB's query log before it is emptied
@@ -63,10 +65,14 @@ SQL = {
     "log_empty": "CALL sys.querylog_empty()",
     "log_texts": "SELECT id, owner, defined, query, pipe, optimize FROM sys.querylog_catalog",
     "log_calls": "SELECT id, \"start\", \"stop\", tuples, run, ship, cpu, io FROM sys.querylog_calls",
+    # Only for a new database, signed in as its administrator. Passwords go in as a hash, so they are in no list or log
+    "first_password": "ALTER USER SET ENCRYPTED PASSWORD %s USING OLD PASSWORD %s",
+    "add_login": 'CREATE USER "webadmin_helper" WITH ENCRYPTED PASSWORD %s NAME \'Web Admin helper\' SCHEMA "sys"',
+    "add_rights": 'GRANT "sysadmin" TO "webadmin_helper"',
 }
 STATUS_COMMAND = ["monetdb", "status", "-l"]
 # Every command for a whole database. Its name always comes last: without a name, some of these change all databases
-MONETDB = {"start": ["monetdb", "start"], "stop": ["monetdb", "stop"], "lock": ["monetdb", "lock"], "release": ["monetdb", "release"],
+MONETDB = {"create": ["monetdb", "create"], "start": ["monetdb", "start"], "stop": ["monetdb", "stop"], "lock": ["monetdb", "lock"], "release": ["monetdb", "release"],
            "set": ["monetdb", "set"], "inherit": ["monetdb", "inherit"], "get": ["monetdb", "get", "all"]}
 # What an Admin can do with one click, and the text when it makes no sense now
 DATABASE_ACTIONS = {"start": "This database is already running.", "stop": "This database is not running.",
@@ -78,6 +84,7 @@ SETTINGS = {"memmaxsize": (1024 ** 3, MEMORY), "nclients": (10, 2000), "nthreads
 COMMAND_SECONDS = 180                         # stopping can take a minute, and starting longer after a crash
 LOG_COMMAND = ["monetdbd", "get", "logfile", DBFARM]            # where MonetDB writes its server log
 DATABASE_NAME = re.compile(r"[A-Za-z0-9_-]{1,255}")
+NEW_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
 SECRET = re.compile(r"passw|passphrase|secret|token|credential|api_?key", re.I)
 
 
@@ -200,6 +207,16 @@ class ErrorLog:
 error_log = ErrorLog()
 
 
+def own_password():
+    with open(CREDENTIALS) as f:
+        return f.read().strip()
+
+
+def hashed(password):
+    """What MonetDB itself makes of a password before it stores it."""
+    return hashlib.sha512(password.encode()).hexdigest()
+
+
 class Databases:
     """One connection per database, made when needed."""
 
@@ -238,12 +255,14 @@ class Databases:
         with self.guard:
             return self.locks.setdefault(name, threading.Lock())
 
+    @staticmethod
+    def sign_in(name, user, password):
+        return pymonetdb.connect(name, hostname="localhost", port=50000, username=user, password=password,
+                                 autocommit=True, connect_timeout=10)
+
     def _connect(self, name):
-        with open(CREDENTIALS) as f:
-            password = f.read().strip()
         try:
-            conn = pymonetdb.connect(name, hostname="localhost", port=50000, username=LOGIN, password=password,
-                                     autocommit=True, connect_timeout=10)
+            conn = self.sign_in(name, LOGIN, own_password())
         except pymonetdb.Error as e:
             if "invalid credentials" in str(e).lower():
                 raise Refused("not_set_up", "Monitoring is not set up for this database.") from None
@@ -580,12 +599,18 @@ def monetdb(action, *words):
 
 
 @contextlib.contextmanager
-def changing(name):
+def changing(name, new=False):
     """Only one change at a time. Gives the state before the change, and whether maintenance mode is on."""
     if name == PORTAL_DATABASE:
         raise Refused("protected", "This is the portal's own database. The portal cannot work without it.")
     with databases.guard:
-        before = databases.state(name)
+        if new:
+            before = None
+            others = re.findall(r"^(\S+):$", databases.status(), re.M)
+            if name.lower() in (other.lower() for other in others):
+                raise Refused("gone", "There is a database with this name already.")
+        else:
+            before = databases.state(name)
         if name in databases.busy:
             raise Refused("busy", "This database is being started, stopped or changed. Try again in a moment.")
         databases.busy.add(name)
@@ -609,12 +634,70 @@ def stop(name):
     monetdb("stop", name)
 
 
+def check_password(name, state):
+    """A database may not be opened to everyone while its administrator still has the password that everybody knows."""
+    if state != "running":
+        raise Refused("stopped", "Start this database first. The portal then checks that its first password was changed.")
+    try:
+        databases.sign_in(name, FIRST, FIRST).close()
+    except (pymonetdb.Error, OSError) as e:
+        if "invalid credentials" in str(e).lower():
+            return
+        raise Refused("failed", "It could not be checked whether the first password was changed: " + str(e).strip()[:300]) from None
+    raise Refused("first_password", "MonetDB's administrator still has the password that every new database has. Change it first,"
+                                    " because everyone knows it.")
+
+
+def do_create(request):
+    """Makes a database. It stays in maintenance mode, and its first password is replaced before anyone else can sign in."""
+    name, password, settings = request.get("database"), request.get("password"), request.get("settings")
+    if not isinstance(name, str) or not NEW_NAME.fullmatch(name):
+        raise Refused("invalid", "Use only letters, digits, - and _ in the name, at most 63, and begin with a letter or digit.")
+    if not isinstance(password, str) or not 12 <= len(password) <= 128 or not password.isprintable() or password != password.strip():
+        raise Refused("invalid", "Use a password of 12 to 128 characters, without a space at the beginning or end.")
+    if not isinstance(settings, dict) or not all(value is not None and valid_setting(key, value) for key, value in settings.items()):
+        raise Refused("invalid", f"The memory limit can be 1 to {MEMORY / 1024 ** 3:.1f} GB on this server, and the connections 10 to 2000.")
+    with changing(name, new=True):
+        monetdb("create", name)               # MonetDB puts it in maintenance mode by itself
+        try:
+            save_settings(name, settings)
+            monetdb("start", name)
+            conn = databases.sign_in(name, FIRST, FIRST)
+            try:
+                conn.cursor().execute(SQL["first_password"], (hashed(password), hashed(FIRST)))
+            finally:
+                conn.close()
+            conn = databases.sign_in(name, FIRST, password)      # it works, so nobody can use the first one any more
+        except (Refused, pymonetdb.Error, OSError) as e:
+            log.warning("%s: creating it did not finish: %s", name, e)
+            try:
+                stop(name)
+            except Refused:                   # it does not run
+                pass
+            raise Refused("failed", f"The database was made, but it is not ready: {str(e).strip()[:300]} It is stopped and in maintenance"
+                                    f" mode. Someone can remove it on the server with: monetdb destroy {name}") from None
+        monitored = request.get("monitor") is True
+        try:
+            if monitored:
+                conn.cursor().execute(SQL["add_login"], (hashed(own_password()),))
+                conn.cursor().execute(SQL["add_rights"])
+        except (pymonetdb.Error, OSError) as e:
+            log.warning("%s: monitoring could not be set up: %s", name, e)
+            monitored = False
+        finally:
+            conn.close()
+        log.info("%s: created", name)
+    return {"monitored": monitored, "status": databases.status()}
+
+
 def change_database(action):
     def do(request):
         name = request.get("database")
         with changing(name) as (state, maintenance):
             if {"start": state == "running", "stop": state != "running", "lock": maintenance, "release": not maintenance}[action]:
                 raise Refused("gone", DATABASE_ACTIONS[action])
+            if action == "release":
+                check_password(name, state)
             if action == "stop":
                 stop(name)
             else:
@@ -723,7 +806,7 @@ ACTIONS = {"status": do_status, "activity": do_activity,
            "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
            "history": do_history, "history_off": do_history_off,
            **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},
-           "settings": do_settings, "change_settings": do_change_settings}
+           "create": do_create, "settings": do_settings, "change_settings": do_change_settings}
 
 
 def answer(line):

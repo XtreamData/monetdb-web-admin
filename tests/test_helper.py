@@ -26,6 +26,7 @@ QUEUE = [(7, 1, "etl", T, "running", "insert into x select 1", None, 4, 100),
          (8, 2, "ann", T, "finished", "ALTER USER bob WITH PASSWORD 'hunter2'", T, 1, 1),
          (9, 3, h.LOGIN, T, "running", "SELECT ...", None, 1, 1)]
 
+GOOD = "a long ünique '\\ password"
 TEXTS, CALLS, NOW, SESSIONS = [], [], list(QUEUE), []
 
 
@@ -77,6 +78,7 @@ class Helper(unittest.TestCase):
         fresh = h.Databases()
         fresh._connect = mock.Mock(return_value=conn)
         fresh.status = lambda: STATUS
+        fresh.sign_in = mock.Mock(side_effect=h.pymonetdb.OperationalError("InvalidCredentialsException:checkCredentials:invalid credentials for user 'monetdb'"))
         self.errors = None                    # what the server log says; None: it cannot be read
         for patch in (mock.patch.object(h, "databases", fresh), mock.patch.object(h, "WAIT_SECONDS", 0),
                       mock.patch.object(h, "error_log", mock.Mock(read=lambda name: self.errors))):
@@ -90,14 +92,19 @@ class Helper(unittest.TestCase):
         """If this fails, someone gave the helper more power. That needs a decision, not a changed test."""
         self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off",
                                           "database_start", "database_stop", "database_lock", "database_release",
-                                          "settings", "change_settings"})
-        self.assertEqual(list(h.MONETDB.values()), [["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"],
+                                          "settings", "change_settings", "create"})
+        self.assertEqual(list(h.MONETDB.values()), [["monetdb", "create"], ["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"],
                                                     ["monetdb", "set"], ["monetdb", "inherit"], ["monetdb", "get", "all"]])
         self.assertEqual(set(h.DATABASE_ACTIONS), {"start", "stop", "lock", "release"})
         self.assertEqual(set(h.SETTINGS), {"memmaxsize", "nclients", "nthreads", "ncopyintothreads", "idletimeout", "readonly"})
         self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items()},
                          {"role": "SET", "plan": "SET", "recent": "SELECT", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
-                          "log_on": "CALL", "log_off": "CALL", "log_empty": "CALL", "log_texts": "SELECT", "log_calls": "SELECT"})
+                          "log_on": "CALL", "log_off": "CALL", "log_empty": "CALL", "log_texts": "SELECT", "log_calls": "SELECT",
+                          "first_password": "ALTER", "add_login": "CREATE", "add_rights": "GRANT"})
+        self.assertEqual([h.SQL[k] for k in ("first_password", "add_login", "add_rights")],
+                         ["ALTER USER SET ENCRYPTED PASSWORD %s USING OLD PASSWORD %s",
+                          'CREATE USER "webadmin_helper" WITH ENCRYPTED PASSWORD %s NAME \'Web Admin helper\' SCHEMA "sys"',
+                          'GRANT "sysadmin" TO "webadmin_helper"'])
         self.assertEqual([h.SQL[k] for k in ("pause", "resume", "stop")],
                          ["CALL sys.pause(%s, %s)", "CALL sys.resume(%s, %s)", "CALL sys.stop(%s, %s)"])
         self.assertTrue(h.SQL["queue"].endswith("FROM sys.queue('ALL')") and h.SQL["sessions"].endswith("FROM sys.sessions"))
@@ -112,7 +119,7 @@ class Helper(unittest.TestCase):
     def test_statements_are_run_only_from_the_list(self):
         with open(os.path.join(ROOT, "helper", "helper.py")) as f:
             code = f.read()
-        self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ["SQL[key]", "SQL[key]"])
+        self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ["SQL[key]", "SQL[key]", 'SQL["first_password"]', 'SQL["add_login"]', 'SQL["add_rights"]'])
         self.assertEqual(re.findall(r"subprocess\.\w+\((\w+)", code), ["LOG_COMMAND", "STATUS_COMMAND"])
         self.assertEqual(re.findall(r"subprocess\.\w+\((\[.*?\])", code), ["[*MONETDB[action]"])
         self.assertEqual(h.LOG_COMMAND[:3], ["monetdbd", "get", "logfile"])
@@ -317,6 +324,81 @@ class Helper(unittest.TestCase):
         for action, before in (("start", {}), ("stop", {"state": "stopped"}), ("lock", {"locked": True}), ("release", {})):
             r, ran = self.change(action, **before)
             self.assertEqual((r.get("code"), ran), ("gone", []), action)
+
+    def test_no_end_of_maintenance_while_the_first_password_works(self):
+        r, ran = self.change("release", locked=True, state="stopped")
+        self.assertEqual((r["code"], ran), ("stopped", []))
+        h.databases.sign_in.side_effect = OSError("no answer")
+        self.assertEqual(self.change("release", locked=True)[0]["code"], "failed")
+        h.databases.sign_in = mock.Mock()
+        r, ran = self.change("release", locked=True)
+        self.assertEqual((r["code"], ran), ("first_password", []))
+        h.databases.sign_in.assert_called_once_with("sales", "monetdb", "monetdb")
+
+    def create(self, fails=lambda what: None, **change):
+        """Asks for a new database while MonetDB is imitated. Returns the answer, and the commands, sign-ins and statements."""
+        ran, now = [], {"password": "monetdb", "state": None}
+
+        def note(what):
+            ran.append(what)
+            problem = fails(what)
+            if problem:
+                raise problem
+
+        def run(command, **_):
+            try:
+                note(" ".join(command[1:]))
+            except h.Refused as e:
+                return mock.Mock(returncode=1, stdout="", stderr=str(e))
+            now["state"] = {"create": "stopped", "start": "running", "stop": "stopped"}.get(command[1], now["state"])
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        def sign_in(name, user, password):
+            note(f"sign in {name} {user} " + ("first" if password == "monetdb" else "new"))
+            if password != now["password"]:
+                raise h.pymonetdb.OperationalError("invalid credentials")
+
+            def execute(sql, args=()):
+                note(sql.split()[0] + " " + " ".join(args))
+                if sql == h.SQL["first_password"]:
+                    self.assertEqual(args[1], h.hashed("monetdb"))
+                    now["password"] = next(p for p in (GOOD, "x") if h.hashed(p) == args[0])
+            return mock.Mock(cursor=lambda: mock.Mock(execute=execute))
+        h.databases.sign_in = sign_in
+        h.databases.status = lambda: STATUS + (f"new1:\n  state: {now['state']}\n  locked: yes\n" if now["state"] else "")
+        with mock.patch.object(h.subprocess, "run", run), mock.patch.object(h, "own_password", lambda: "own"):
+            r = self.ask(**{"do": "create", "database": "new1", "password": GOOD, "settings": {"nclients": "20"}, "monitor": True, **change})
+        self.assertFalse(h.databases.busy)
+        self.assertNotIn(GOOD, str(ran) + str(r))
+        return r, ran
+
+    def test_creating_a_database(self):
+        r, ran = self.create()
+        self.assertEqual((r["ok"], r["monitored"], "new1:" in r["status"]), (True, True, True))
+        self.assertEqual(ran, ["create new1", "set nclients=20 new1", "start new1", "sign in new1 monetdb first", f"ALTER {h.hashed(GOOD)} {h.hashed('monetdb')}",
+                               "sign in new1 monetdb new", f"CREATE {h.hashed('own')}", "GRANT "])
+        r, ran = self.create(monitor=False, settings={})
+        self.assertEqual((r["ok"], r["monitored"], ran[-1]), (True, False, "sign in new1 monetdb new"))
+
+    def test_a_new_database_that_is_refused(self):
+        for change, code in (({"database": "sales"}, "gone"), ({"database": "SALES"}, "gone"), ({"database": "webadmin"}, "protected"), ({"database": "-p"}, "invalid"),
+                             ({"database": "a b"}, "invalid"), ({"database": "a\n"}, "invalid"), ({"database": "../x"}, "invalid"), ({"database": ""}, "invalid"),
+                             ({"database": "a" * 64}, "invalid"), ({"database": None}, "invalid"), ({"password": "short"}, "invalid"), ({"password": "with a\nnew line"}, "invalid"),
+                             ({"password": " at the start "}, "invalid"), ({"password": None}, "invalid"), ({"settings": {"nclients": "5"}}, "invalid"),
+                             ({"settings": {"embedpy3": "yes"}}, "invalid"), ({"settings": {"nclients": None}}, "invalid"), ({"settings": None}, "invalid")):
+            r, ran = self.create(**change)
+            self.assertEqual((r.get("code"), ran), (code, []), change)
+
+    def test_creating_a_database_can_go_wrong(self):
+        r, ran = self.create(lambda what: h.Refused("x", "disk is full") if what.startswith("create") else None)
+        self.assertEqual((r["error"], ran), ("disk is full", ["create new1"]))
+        # Not finished: it is stopped, and never leaves maintenance mode
+        for step in ("start", "sign in new1 monetdb first", "ALTER", "sign in new1 monetdb new"):
+            r, ran = self.create(lambda what: h.Refused("x", "oh no") if what.startswith("start") and step == "start" else
+                                 h.pymonetdb.OperationalError("oh no") if what.startswith(step) else None)
+            self.assertEqual((r["code"], "oh no" in r["error"], ran[-1]), ("failed", True, "stop new1"), step)
+        r, _ = self.create(lambda what: h.pymonetdb.OperationalError("oh no") if what.startswith("CREATE") else None)
+        self.assertEqual((r["ok"], r["monitored"]), (True, False))
 
     def test_a_database_that_may_not_be_changed(self):
         for name, code in (("webadmin", "protected"), ("none", "unknown"), ("-a", "unknown"), ("*", "unknown"), ("sales old", "unknown"), (None, "unknown"), (["sales"], "unknown")):

@@ -427,7 +427,7 @@ def history(range: str = "1h", _=Depends(viewer)):
 # --- queries and sessions (Viewer looks, Admin acts) ------------------------------------------
 
 HELPER_STATUS = {"unknown": 404, "protected": 403, "stopped": 409, "gone": 409, "not_set_up": 409, "invalid": 400,
-                 "maintenance": 409, "busy": 409, "running": 409}
+                 "maintenance": 409, "busy": 409, "running": 409, "first_password": 409}
 
 
 def ask_helper(do, **details):
@@ -468,6 +468,37 @@ DATABASE_ACTIONS = {"start": "start_database", "stop": "stop_database", "lock": 
 
 class DatabaseAction(Body):
     database: str = Field(max_length=255)
+
+
+class NewDatabase(Body):
+    database: str = Field(min_length=1, max_length=63)
+    password: str = Field(max_length=1000)
+    memory_gb: float | None = Field(default=None, ge=1, le=1024 ** 2)
+    connections: int | None = Field(default=None, ge=10, le=2000)
+    monitor: bool = True
+
+
+@app.post("/api/databases")
+def create_database(body: NewDatabase, request: Request, me=Depends(admin)):
+    name, settings, words = body.database.strip(), {}, []
+    problem = a.password_problem(body.password, name)
+    if problem:                               # never write the password anywhere, also not here
+        raise HTTPException(400, problem)
+    if body.memory_gb is not None:
+        settings["memmaxsize"] = str(round(body.memory_gb * 1024 ** 3))
+        words.append(f"memory limit {body.memory_gb:.4g} GB")
+    if body.connections is not None:
+        settings["nclients"] = str(body.connections)
+        words.append(f"{body.connections} connections")
+    entry = dict(action="create_database", detail=": ".join([name, ", ".join(words)] if words else [name]), address=address(request))
+    try:
+        made = ask_helper("create", wait=600, database=name, password=body.password, settings=settings, monitor=body.monitor)
+    except HTTPException as e:
+        auth.note(a.entry(me["user_name"], outcome="failed", error=e.detail, **entry))
+        raise
+    auth.note(a.entry(me["user_name"], **entry))
+    collector.note_new(name, made["status"])
+    return {"monitored": made["monitored"]}
 
 
 @app.post("/api/databases/{action}")

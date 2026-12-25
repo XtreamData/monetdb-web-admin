@@ -42,14 +42,14 @@ function databaseActions(d) {
   if (me.role !== 'admin') return acts;
   if (d.name === 'webadmin') { acts.append(el('span', 'Protected, the portal needs it', 'quiet')); return acts; }
   if (d.state === 'running') add('stop', 'Stop', ' danger'); else if (d.state !== 'starting') add('start', 'Start', '');
-  if (d.maintenance) add('release', 'End maintenance', ''); else add('lock', 'Start maintenance', '');
+  if (!d.maintenance) add('lock', 'Start maintenance', ''); else if (d.state === 'running') add('release', 'End maintenance', '');
   return acts;
 }
 const DB_ACTIONS = {
-  start: ['Start', 'Starting', (d) => d.maintenance ? 'It stays in maintenance mode, so only MonetDB\'s administrator can sign in.' : 'Everyone can use it as soon as it has started. After a crash this can take longer.'],
+  start: ['Start', 'Starting', (d) => d.maintenance ? 'It stays in maintenance mode, so only MonetDB\'s administrator can sign in. When it runs, you can end maintenance mode.' : 'Everyone can use it as soon as it has started. After a crash this can take longer.'],
   stop: ['Stop', 'Stopping', () => 'Everyone is disconnected, running queries end without a result, and changes that are not committed are undone. MonetDB waits up to a minute for this, unless your server is set differently, and then forces it.'],
   lock: ['Start maintenance for', 'Changing', (d) => 'From now on only MonetDB\'s administrator can sign in' + (d.state === 'running' ? '. Whoever is connected now stays connected' : ', and the database does not start when someone connects') + '.'],
-  release: ['End maintenance for', 'Changing', (d) => 'Everyone can sign in again' + (d.state === 'running' ? '.' : ', and the database starts when someone connects.')]};
+  release: ['End maintenance for', 'Changing', () => 'Everyone with a login can sign in. The portal first checks that MonetDB\'s well-known first password was changed.']};
 function askDatabase(d, action) {
   const [verb, doing, text] = DB_ACTIONS[action];
   $('d-ask-also').hidden = action !== 'stop' || d.maintenance; $('d-lock').checked = false;
@@ -83,7 +83,7 @@ const SETTINGS = {
   readonly: ['Read-only', 'Nobody can change data or tables.', same, same]};
 let settingsOf = null;                                     // {name, was: {setting: own value or null}}
 async function openSettings(name) {
-  message('d-note', ''); message('s-err', ''); let r;
+  message('d-note', ''); closeNew(); message('s-err', ''); let r;
   try { r = await api('/api/database-settings?database=' + encodeURIComponent(name)); } catch (e) { return message('d-note', e.status ? e.message : 'The portal service is not answering.'); }
   if (!me) return;
   const can = me.role === 'admin' && name !== 'webadmin', all = Object.fromEntries(r.settings.map((x) => [x.name, x])), shown = (key, v) => v == null ? '' : SETTINGS[key][2](v);
@@ -122,6 +122,20 @@ $('s-form').addEventListener('submit', (e) => {
     if (settingsOf && settingsOf.name === name && !problem) await openSettings(name);
     message(problem && settingsOf ? 's-err' : 'd-note', problem || 'The settings of ' + name + ' are saved' + (runs ? ', and it has restarted.' : '.'));
   });
+});
+function closeNew() { $('n-form').hidden = true; $('n-form').reset(); message('n-err', ''); }
+$('n-close').addEventListener('click', closeNew);
+$('n-open').addEventListener('click', () => { closeNew(); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; $('n-form').hidden = false; $('n-name').focus(); });
+$('n-form').addEventListener('submit', async (e) => {
+  e.preventDefault(); message('n-err', ''); message('d-note', '');
+  const name = $('n-name').value.trim(), number = (id) => $(id).value === '' ? null : Number($(id).value), monitor = $('n-monitor').checked;
+  if ($('n-pass').value !== $('n-again').value) return message('n-err', 'The two passwords differ.');
+  $('n-save').disabled = true; $('n-save').textContent = 'Creating…';
+  try {
+    const made = await api('/api/databases', 'POST', { database: name, password: $('n-pass').value, memory_gb: number('n-memory'), connections: number('n-clients'), monitor });
+    if (me) { closeNew(); await refresh(); message('d-note', name + ' is created, and in maintenance mode. End maintenance when people may sign in.' + (monitor && !made.monitored ? ' Its queries and sessions cannot be shown yet: run enable_monitoring.sh on the server.' : '')); }
+  } catch (err) { if (me) { message('n-err', err.status ? err.message : 'The portal service is not answering. Look at the list of databases in a moment.'); refresh(); } }
+  $('n-save').disabled = false; $('n-save').textContent = 'Create';
 });
 async function changeDatabase(name, steps, doing) {
   const redraw = () => { if (nowData && me) drawNow(nowData); };
@@ -289,14 +303,14 @@ async function refresh() {
 }
 function openPage() {
   const p = page(); $('secret').hidden = true; $('secret').replaceChildren();
-  ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null;
+  ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; closeNew();
   ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
   if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
   else if (p !== 'password') refresh();
 }
 
 function showSignIn(why) {
-  me = null; nowData = null; ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
+  closeNew(); me = null; nowData = null; ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
   ['a-now', 'a-rules', 'a-past', 'h-rules', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
 }
@@ -477,7 +491,7 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', refused: 'Refused' };
 let auditLast = null;
 async function drawAudit(fresh) {
   let list; try { list = await api('/api/audit?search=' + encodeURIComponent($('audit-q').value) + (fresh || !auditLast ? '' : '&before=' + auditLast)); } catch (e) { return message('audit-err', e.message); }

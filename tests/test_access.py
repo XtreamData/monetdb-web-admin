@@ -154,6 +154,29 @@ class Access(unittest.TestCase):
         self.assertEqual([(e["action"], e["outcome"], e["detail"]) for e in self.store.log if "sign" not in e["action"] and e["user"] == "ada"],
                          [("stop_database", "succeeded", "sales"), ("start_maintenance", "failed", "webadmin")])
 
+    def test_creating_a_database(self):
+        asked, secret = [], "correct horse 99"
+
+        def helper(do, wait=0, **details):
+            asked.append({"do": do, **details})
+            if details["database"] == "sales":
+                raise server.helper_client.HelperError("gone", "There is a database with this name already.")
+            return {"monitored": True, "status": "new1:\n  state: running\n  locked: yes\n"}
+        new = {"database": "new1", "password": secret, "memory_gb": 1.5, "connections": 20}
+        with mock.patch.object(server.helper_client, "ask", helper):
+            for who, code in ((None, 401), ("vic", 403)):
+                self.assertEqual(self.client(who).post("/api/databases", json=new).status_code, code)
+            t = self.client("ada")
+            for bad, code in (({"password": "short"}, 400), ({"password": "new1 new1 new1"}, 400), ({"memory_gb": 0}, 422), ({"connections": 5}, 422), ({"sql": "x"}, 422)):
+                self.assertEqual(t.post("/api/databases", json={**new, **bad}).status_code, code, bad)
+            self.assertEqual(asked, [])
+            self.assertEqual(t.post("/api/databases", json=new).json(), {"monitored": True})
+            self.assertEqual(t.post("/api/databases", json={"database": "sales", "password": secret}).status_code, 409)
+        self.assertEqual(asked[0], {"do": "create", "database": "new1", "password": secret, "settings": {"memmaxsize": "1610612736", "nclients": "20"}, "monitor": True})
+        self.assertEqual([(e["outcome"], e["detail"]) for e in self.store.log if e["action"] == "create_database"],
+                         [("succeeded", "new1: memory limit 1.5 GB, 20 connections"), ("failed", "sales")])
+        self.assertNotIn(secret, str(self.store.log))
+
     def test_settings_of_a_database(self):
         asked = []
 
