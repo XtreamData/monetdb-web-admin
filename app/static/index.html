@@ -22,7 +22,10 @@ main a{color:#0052CC}
 .pick,.top{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.pick label{width:160px}.top{justify-content:space-between;margin-bottom:6px}.top label{width:220px}
 .days{display:flex;height:120px;border-bottom:1px solid #A9B2CE}.days:focus-visible{outline:3px solid #7FB2FF;outline-offset:3px}.day{position:relative;flex:1 1 0;min-width:0;display:flex;align-items:flex-end;justify-content:center}.day i{width:76%;background:#0066FF;border-radius:2px 2px 0 0}.day.on i{background:#003E99}.day.none i{height:3px!important;background:#C9CFE2}
 .tip{position:absolute;z-index:2;left:50%;transform:translateX(-50%);background:#0A0F2E;color:#fff;border-radius:6px;padding:8px 12px;font-size:12px;line-height:1.5;white-space:nowrap;pointer-events:none}.tip b{display:block;font-size:14px;font-weight:600}.day.first .tip{left:0;transform:none}.day.last .tip{left:auto;right:0;transform:none}
-.sizes{font-variant-numeric:tabular-nums}.sizes th:nth-child(3),.sizes td:nth-child(3),.sizes th:nth-child(n+5),.sizes td:nth-child(n+5),.sizes.columns th:nth-child(4),.sizes.columns td:nth-child(4){text-align:right}.sizes tr.on td{background:#EEF4FF}
+.sizes,.columns{font-variant-numeric:tabular-nums}.sizes th:nth-child(3),.sizes td:nth-child(3),.sizes th:nth-child(4),.sizes td:nth-child(4),.sizes th:nth-child(n+6),.sizes td:nth-child(n+6),.columns th:nth-child(n+5):nth-child(-n+10),.columns td:nth-child(n+5):nth-child(-n+10),.columns :is(th,td):is(:nth-child(12),:nth-child(16)){text-align:right}
+.columns :is(th,td){white-space:nowrap}.columns :is(th,td):first-child{position:sticky;left:0;z-index:1;background:#fff;box-shadow:8px 0 8px -8px rgba(10,15,46,.25);padding-right:16px}
+.words{margin-top:14px}.words summary{font:inherit}.words dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 20px;margin:10px 0 0}.words dt{font-weight:600}.words dd{margin:0}@media (max-width:760px){.words dl{display:block}.words dd{margin-bottom:8px}}
+.sizes tr.on td{background:#EEF4FF}
 .link{font:inherit;font-weight:600;color:#0052CC;background:none;border:0;padding:0;text-align:left;text-decoration:underline;overflow-wrap:anywhere;cursor:pointer}.share{display:flex;align-items:center;gap:10px}.share span{flex:1 1 0;min-width:40px;height:8px;border-radius:4px;background:#E9ECF6;overflow:hidden}.share i{display:block;height:8px;border-radius:4px;background:#0066FF}.share b{flex:0 0 70px;text-align:right;font-weight:600;white-space:nowrap}
 .pill{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:500;white-space:nowrap;background:#E9ECF6;color:#464E6B}.pill.good{background:#E2F3EF;color:#00584B}.pill.critical{background:#FBE9ED;color:#8E1F34}.pill.warning{background:#FBF0DC;color:#6E4200}
 @media (max-width:760px){.shell{display:block;height:auto;overflow:visible}nav{width:auto}.meta{margin-top:14px}main{overflow:visible;padding:24px 20px 32px}}
@@ -176,9 +179,20 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div class="trio" id="t-tiles"></div>
 <div class="card"><h2>Size over time</h2><div class="plot"><div class="y" id="t-y" style="width:auto;min-width:48px;height:120px"></div><div style="flex:1;min-width:0"><div class="days" id="t-days" tabindex="0" role="group" aria-label="Size of the tables per day. Use the arrow keys."></div><div class="x" id="t-x"></div></div></div></div>
 <div class="card"><div class="top"><div><h2>Tables</h2><p class="hint" id="t-count"></p></div><label>Find a table<input id="t-find" type="search" maxlength="200" autocomplete="off" spellcheck="false"></label></div>
-<div class="scroll"><table class="sizes"><thead><tr><th scope="col">Table</th><th scope="col">Schema</th><th scope="col">Rows</th><th scope="col" style="width:26%">Total size</th><th scope="col">Values</th><th scope="col">Texts</th><th scope="col">Indexes</th><th scope="col" id="t-since"></th></tr></thead><tbody id="t-rows"></tbody></table></div></div>
-<div class="card" id="t-columns" hidden><h2 id="t-title" tabindex="-1"></h2><p class="hint">As they are now, not from the last measurement. A key is an index that MonetDB made for a primary, unique or foreign key.</p><p class="err" id="t-err" role="alert" hidden></p>
-<div class="scroll"><table class="sizes columns"><thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Total size</th><th scope="col">Values</th><th scope="col">Texts</th><th scope="col">Indexes</th></tr></thead><tbody id="t-cols"></tbody></table></div></div>
+<div class="scroll"><table class="sizes"><thead><tr><th scope="col">Table</th><th scope="col">Schema</th><th scope="col">Rows</th><th scope="col">Deleted rows</th><th scope="col" style="width:22%">Total size</th><th scope="col">Values</th><th scope="col">Texts</th><th scope="col">Indexes</th><th scope="col" id="t-since"></th></tr></thead><tbody id="t-rows"></tbody></table></div></div>
+<div class="card" id="t-columns" hidden><h2 id="t-title" tabindex="-1"></h2><p class="hint">As they are now, from sys.storage, not from the last measurement. Point at a size to see it in bytes.</p><p class="err" id="t-err" role="alert" hidden></p>
+<div class="scroll"><table class="columns"><thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Mode</th><th scope="col">Location</th><th scope="col">Count</th><th scope="col">Type width</th><th scope="col">Total size</th><th scope="col">Column size</th><th scope="col">Heap size</th><th scope="col">Hashes</th><th scope="col">Hash kept</th><th scope="col">Imprints</th><th scope="col">Sorted</th><th scope="col">Reverse sorted</th><th scope="col">Unique</th><th scope="col">Order index</th></tr></thead><tbody id="t-cols"></tbody></table></div>
+<details class="words"><summary>What do these mean?</summary><dl>
+<dt>Key</dt><dd>Not a column, but what MonetDB stores for a primary, unique or foreign key. In the list of tables it counts as Indexes.</dd>
+<dt>Mode</dt><dd>Whether the column can be changed.</dd>
+<dt>Location</dt><dd>The file of the column, inside the folder of the database.</dd>
+<dt>Count</dt><dd>The places for a value, also those of deleted rows that are not used again yet.</dd>
+<dt>Type width</dt><dd>Bytes for each value. For texts, the average length in a sample.</dd>
+<dt>Column size</dt><dd>The values. For texts, only the references to the heap.</dd>
+<dt>Heap size</dt><dd>The texts and other values of varying length.</dd>
+<dt>Hashes, Imprints, Order index</dt><dd>What MonetDB made by itself, or for a key or index, to search faster.</dd>
+<dt>Hash kept</dt><dd>Whether the hash is also saved on disk.</dd>
+<dt>Sorted, Reverse sorted, Unique</dt><dd>What MonetDB knows about the values. "Not known" means that it has not found out.</dd></dl></details></div>
 </div>
 </section>
 <section data-page="users" hidden>

@@ -573,10 +573,10 @@ function drawTables() {
   const d = stored, only = $('t-schema').value, text = $('t-find').value.trim().toLowerCase(), inside = d.tables.filter((t) => !only || t.schema === only), most = Math.max(1, ...inside.map((t) => t.size));
   const list = inside.filter((t) => (t.schema + '.' + t.name).toLowerCase().includes(text)), shown = list.slice(0, 200);
   $('t-count').textContent = (list.length > 200 ? 'The 200 largest of ' + list.length.toLocaleString() + (d.more ? ' or more' : '') + '. Use the search to find others.' : 'Largest first.') + ' Choose a table to see its columns.';
-  fill('t-rows', shown, 8, text ? 'No table with this name.' : 'There are no tables here.', (t) => {
+  fill('t-rows', shown, 9, text ? 'No table with this name.' : 'There are no tables here.', (t) => {
     const b = el('button', t.name, 'link'), share = el('div', undefined, 'share'), track = el('span'), bar = el('i'); b.type = 'button'; b.addEventListener('click', () => openColumns(t));
     bar.style.width = Math.max(100 * t.size / most, t.size ? 0.6 : 0) + '%'; track.append(bar); share.append(track, el('b', bytes(t.size)));
-    return [b, t.schema, t.rows.toLocaleString(), share, bytes(t.values), bytes(t.texts), bytes(t.indexes), !d.since ? 'Not known yet' : t.before == null ? 'New' : change(t.size - t.before)];
+    return [b, t.schema, t.rows.toLocaleString(), t.deleted == null ? 'Not known' : t.deleted ? t.deleted.toLocaleString() : 'None', share, bytes(t.values), bytes(t.texts), bytes(t.indexes), !d.since ? 'Not known yet' : t.before == null ? 'New' : change(t.size - t.before)];
   });
   [...$('t-rows').children].forEach((tr, i) => { if (chosenTable && shown[i] && shown[i].schema === chosenTable.schema && shown[i].name === chosenTable.name) tr.className = 'on'; });
 }
@@ -586,8 +586,10 @@ async function openColumns(t) {
   $('t-title').textContent = 'Columns of ' + t.schema + '.' + t.name; $('t-columns').hidden = false; $('t-title').focus(); $('t-columns').scrollIntoView({ block: 'nearest' });
   let r; try { r = await api('/api/storage/columns?' + new URLSearchParams({ database: stored.database, schema: t.schema, table: t.name })); } catch (e) { if (me && turn === columnAsk) message('t-err', e.status ? e.message : 'The portal service is not answering.'); return; }
   if (!me || turn !== columnAsk) return;
-  const whole = (c) => c.values + c.texts + c.indexes; r.columns.sort((a, b) => whole(b) - whole(a) || a.name.localeCompare(b.name));
-  fill('t-cols', r.columns, 6, 'This table does not exist any more.', (c) => [el('b', c.name), c.type === 'key' ? pill('Key') : c.type, bytes(whole(c)), bytes(c.values), bytes(c.texts), bytes(c.indexes)]);
+  const whole = (c) => ['columnsize', 'heapsize', 'hashes', 'imprints', 'orderidx'].reduce((n, k) => n + (c[k] || 0), 0); r.columns.sort((a, b) => a.key - b.key || whole(b) - whole(a) || a.name.localeCompare(b.name));
+  const exact = (n) => { const x = el('span', bytes(n)); if (n) x.title = n.toLocaleString() + ' bytes'; return x; }, known = (v) => v == null ? 'Not known' : v ? 'Yes' : 'No', name = (c) => { const b = el('b', c.name); if (c.key) b.append(' ', pill('Key')); return b; };
+  fill('t-cols', r.columns, 16, 'This table does not exist any more.', (c) => [name(c), c.type, c.mode, c.location || 'Not known', (c.count || 0).toLocaleString(), c.typewidth == null ? 'Not known' : c.typewidth, exact(whole(c)),
+    exact(c.columnsize), exact(c.heapsize), exact(c.hashes), known(c.phash), exact(c.imprints), known(c.sorted), known(c.revsorted), known(c.unique), exact(c.orderidx)]);
   $('t-columns').scrollIntoView({ block: 'nearest' });
 }
 $('t-db').addEventListener('change', () => { $('t-schema').value = ''; $('t-find').value = ''; loadStorage(); });

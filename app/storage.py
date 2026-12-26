@@ -83,10 +83,10 @@ class TableSizes:
         last, first = days[0][0], days[0][0] - dt.timedelta(days=SHOW_DAYS)
         inside = [d for d, _ in days if d >= first]
         since = inside[-1] if len(inside) > 1 else None
-        now = store.sizes(number, last)       # [(schema, table, rows, values, texts, indexes)]
-        before = {(s, t): v + x + i for s, t, _, v, x, i in store.sizes(number, since)} if since else {}
-        tables = [{"schema": s, "name": t, "rows": n, "values": v, "texts": x, "indexes": i, "size": v + x + i, "before": before.get((s, t))}
-                  for s, t, n, v, x, i in now]
+        now = store.sizes(number, last)       # [(schema, table, rows, deleted rows, values, texts, indexes)]
+        before = {(s, t): v + x + i for s, t, _, _, v, x, i in store.sizes(number, since)} if since else {}
+        tables = [{"schema": s, "name": t, "rows": n, "deleted": gone, "values": v, "texts": x, "indexes": i, "size": v + x + i, "before": before.get((s, t))}
+                  for s, t, n, gone, v, x, i in now]
         tables.sort(key=lambda t: (-t["size"], t["schema"], t["name"]))
         per_day = {d: {} for d in inside}
         for day, schema, size in store.sizes_per_day(number, inside[-1]):

@@ -95,11 +95,11 @@ try:
 
     day, then = dt.date(2026, 5, 2), dt.date(2026, 5, 1)
     never = dt.date(1990, 1, 1)
-    store.save_sizes(NOWHERE, then, now, [(NOWHERE, then, "s", odd, 5, 100, 10, 1)], never)
-    store.save_sizes(NOWHERE, day, now, [(NOWHERE, day, "s", "first try", 1, 1, 1, 1)], never)
-    store.save_sizes(NOWHERE, day, now, [(NOWHERE, day, "s", odd, 6, 200, 20, 2), (NOWHERE, day, "t", "x", 1, 3, 0, 0)], never)
+    store.save_sizes(NOWHERE, then, now, [(NOWHERE, then, "s", odd, 5, 1, 100, 10, 1)], never)
+    store.save_sizes(NOWHERE, day, now, [(NOWHERE, day, "s", "first try", 1, 1, 1, 1, 1)], never)
+    store.save_sizes(NOWHERE, day, now, [(NOWHERE, day, "s", odd, 6, 7, 200, 20, 2), (NOWHERE, day, "t", "x", 1, None, 3, 0, 0)], never)
     assert store.last_measurements()[NOWHERE] == day and store.measured_days(NOWHERE, 5) == [(day, now), (then, now)]
-    assert sorted(store.sizes(NOWHERE, day)) == [("s", odd, 6, 200, 20, 2), ("t", "x", 1, 3, 0, 0)], store.sizes(NOWHERE, day)
+    assert sorted(store.sizes(NOWHERE, day)) == [("s", odd, 6, 7, 200, 20, 2), ("t", "x", 1, None, 3, 0, 0)], store.sizes(NOWHERE, day)
     assert sorted(store.sizes_per_day(NOWHERE, then)) == [(then, "s", 111), (day, "s", 222), (day, "t", 3)], store.sizes_per_day(NOWHERE, then)
     store.save_sizes(NOWHERE, dt.date(2026, 5, 3), now, [], never)              # a database without tables
     assert store.measured_days(NOWHERE, 1) == [(dt.date(2026, 5, 3), now)] and store.sizes(NOWHERE, dt.date(2026, 5, 3)) == []

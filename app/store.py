@@ -194,8 +194,8 @@ def save_sizes(database_id, day, moment, rows, oldest):
             cur.execute(f"DELETE FROM webadmin.{table} WHERE (database_id = %s AND measured_on = %s) OR measured_on < %s", (database_id, day, oldest))
         cur.execute("INSERT INTO webadmin.size_measurements VALUES (%s, %s, %s)", (database_id, day, moment))
         if rows:
-            cur.executemany("INSERT INTO webadmin.table_sizes (database_id, measured_on, schema_name, table_name, tuple_count,"
-                            " columns_bytes, strings_bytes, indexes_bytes) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)", rows)
+            cur.executemany("INSERT INTO webadmin.table_sizes (database_id, measured_on, schema_name, table_name, tuple_count, deleted_count,"
+                            " columns_bytes, strings_bytes, indexes_bytes) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
 
 
 def measured_days(database_id, limit):
@@ -207,7 +207,7 @@ def measured_days(database_id, limit):
 
 def sizes(database_id, day):
     with transaction() as cur:
-        cur.execute("SELECT schema_name, table_name, tuple_count, columns_bytes, strings_bytes, indexes_bytes"
+        cur.execute("SELECT schema_name, table_name, tuple_count, deleted_count, columns_bytes, strings_bytes, indexes_bytes"
                     " FROM webadmin.table_sizes WHERE database_id = %s AND measured_on = %s", (database_id, day))
         return cur.fetchall()
 

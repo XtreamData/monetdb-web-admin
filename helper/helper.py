@@ -76,8 +76,12 @@ SQL = {
     # Names, row counts and sizes of tables that are not MonetDB's own, and of the columns of one table. No table data
     "sizes": f'SELECT st."schema", st."table", max(st."count"), sum({_VALUES}), sum({_TEXTS}), sum({_INDEXES})'
              f' FROM sys."storage" AS st{_NAMES} GROUP BY st."schema", st."table"',
-    "columns": f'SELECT st."column", st."type", c.type_digits, c.type_scale, {_VALUES}, {_TEXTS}, {_INDEXES}'
+    "columns": 'SELECT st."column", st."type", c.type_digits, c.type_scale, st."mode", st.location, st."count", st.typewidth, st.columnsize,'
+               ' st.heapsize, st.hashes, st.phash, st."imprints", st.sorted, st.revsorted, st."unique", st.orderidx'
                f' FROM sys."storage"(%s, %s) AS st{_NAMES} WHERE t."system" = FALSE',
+    # Rows that are deleted but still there. sys."storage" counts them as rows
+    "deleted": 'SELECT t.name, max(d."deletes") FROM sys.deltas(%s) AS d JOIN sys.columns AS c ON c.id = d.id'
+               ' JOIN sys.tables AS t ON t.id = c.table_id WHERE t."system" = FALSE GROUP BY t.name',
     # Only for a new database, signed in as its administrator. Passwords go in as a hash, so they are in no list or log
     "first_password": "ALTER USER SET ENCRYPTED PASSWORD %s USING OLD PASSWORD %s",
     "add_login": 'CREATE USER "webadmin_helper" WITH ENCRYPTED PASSWORD %s NAME \'Web Admin helper\' SCHEMA "sys"',
@@ -580,19 +584,23 @@ def do_server(_):
             "settings": {key: None if found.get(key) in (None, "<unset>") else found[key] for key in SERVER_SETTINGS}}
 
 
-def ask_once(name, key, *args):
-    """Over a connection of its own, so that a slow answer does not keep the others waiting."""
+@contextlib.contextmanager
+def asking(name):
+    """Gives ask(key, ...). Over a connection of its own, so that a slow answer does not keep the others waiting."""
     with databases.lock(name):
         databases.check(name)
         conn = databases._connect(name)
-    try:
-        conn.settimeout(180)
+
+    def ask(key, *args):
         cur = conn.cursor()
         cur.arraysize = 10000
         cur.execute(SQL[key], args or None)
         return cur.fetchall()
+    try:
+        conn.settimeout(180)
+        yield ask
     except (pymonetdb.Error, OSError) as e:
-        log.warning("%s: %s: %s", name, key, e)
+        log.warning("%s: cannot read sizes: %s", name, e)
         raise Refused("failed", "MonetDB did not accept this: " + str(e).strip()[:300]) from None
     finally:
         try:
@@ -602,8 +610,15 @@ def ask_once(name, key, *args):
 
 
 def do_storage(request):
-    """[schema, table, rows, bytes of values, of texts, of indexes] of every table."""
-    return {"tables": [[schema, table, *(int(n or 0) for n in numbers)] for schema, table, *numbers in ask_once(request.get("database"), "sizes")]}
+    """[schema, table, rows, deleted rows, bytes of values, of texts, of indexes] of every table."""
+    with asking(request.get("database")) as ask:
+        found = ask("sizes")
+        deleted = {(schema, table): int(n or 0) for schema in sorted({row[0] for row in found}) for table, n in ask("deleted", schema)}
+    out = []
+    for schema, table, rows, *sizes in found:
+        gone = deleted.get((schema, table), 0)
+        out.append([schema, table, max(0, int(rows or 0) - gone), gone, *(int(n or 0) for n in sizes)])
+    return {"tables": out}
 
 
 def column_type(kind, digits, scale):
@@ -616,10 +631,12 @@ def do_columns(request):
     schema, table = request.get("schema"), request.get("table")
     if not all(isinstance(x, str) and 0 < len(x) <= 1024 for x in (schema, table)):
         raise Refused("invalid", "The request is not complete.")
-    rows = ask_once(request.get("database"), "columns", schema, table)
+    with asking(request.get("database")) as ask:
+        rows = ask("columns", schema, table)
+    names = ("mode", "location", "count", "typewidth", "columnsize", "heapsize", "hashes", "phash", "imprints", "sorted", "revsorted", "unique", "orderidx")
     # Without digits it is not a column but a key
-    return {"columns": [{"name": name, "type": "key" if digits is None else column_type(kind, digits, scale), "values": int(v), "texts": int(t), "indexes": int(i)}
-                        for name, kind, digits, scale, v, t, i in rows]}
+    return {"columns": [{"name": name, "key": digits is None, "type": kind if digits is None else column_type(kind, digits, scale), **dict(zip(names, rest))}
+                        for name, kind, digits, scale, *rest in rows]}
 
 
 def do_activity(request):

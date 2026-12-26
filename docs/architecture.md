@@ -139,8 +139,9 @@ An Admin can delete a database that is stopped, after typing its name. Never `we
 - **Once a day,** from 2 o'clock at night (server time), the backend asks the helper for the size of every table. A database that the portal has not measured before is measured at once.
 - **The sizes come from `sys.storage`,** MonetDB's own administration. MonetDB looks at a small sample of each text column to find its average length. The helper does not pass that on.
 - **Not measured:** `webadmin`, MonetDB's own tables, and databases that do not run. The portal does not start a database for this. It measures as soon as the database runs again.
+- **Rows** are without deleted ones. MonetDB only marks a deleted row and uses its place again later, and `sys.storage` still counts it. So the helper also reads `sys.deltas`, and the page shows deleted rows next to it. Measurements before version 0.15.1 count them as rows.
 - **Values** are the columns, **texts** the strings that belong to them, and **indexes** everything MonetDB made to search faster, also for keys.
-- **The sizes of tables** are kept for a year in `table_sizes`. The columns of one table are read when someone asks for them, and are not kept.
+- **The sizes of tables** are kept for a year in `table_sizes`. For one table, the page shows everything `sys.storage` tells about its columns and keys. That is read when someone asks for it, and is not kept.
 
 ## Settings of a database
 

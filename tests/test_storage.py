@@ -35,13 +35,13 @@ class FakeStore:
         out = {}
         for r in self.rows:
             if r[0] == number and r[1] >= first:
-                out[r[1], r[2]] = out.get((r[1], r[2]), 0) + sum(r[5:])
+                out[r[1], r[2]] = out.get((r[1], r[2]), 0) + sum(r[6:])
         return [(*k, v) for k, v in out.items()]
 
 
 class Sizes(unittest.TestCase):
     def setUp(self):
-        self.store, self.asked, self.tables = FakeStore(), [], [["shop", "orders", 10, 800, 100, 40]]
+        self.store, self.asked, self.tables = FakeStore(), [], [["shop", "orders", 10, 2, 800, 100, 40]]
         reading = {"databases": [{"name": n, "state": s} for n, s in (("sales", "running"), ("old", "stopped"), ("webadmin", "running"), ("fresh", "running"))]}
         self.sizes = storage.TableSizes(mock.Mock(latest=reading, db_ids={"sales": 1, "old": 2, "webadmin": 3}))
         for patch in (mock.patch.object(storage, "store", self.store), mock.patch.object(helper_client, "ask", self.ask)):
@@ -85,12 +85,12 @@ class Sizes(unittest.TestCase):
 
     def test_what_the_page_gets(self):
         self.assertEqual((self.sizes.show("sales")["last"], self.sizes.show("nothing")["last"]), (None, None))
-        self.save(0, ("shop", "orders", 10, 800, 100, 40), ("raw", "events", 99, 5000, 0, 0))
+        self.save(0, ("shop", "orders", 10, 2, 800, 100, 40), ("raw", "events", 99, 2, 5000, 0, 0))
         r = self.sizes.show("sales")
         self.assertEqual((r["last"], r["since"], r["measured_at"], [t["before"] for t in r["tables"]]), ("2026-05-31", None, "2026-05-31T02:05:00Z", [None, None]))
-        self.save(31, ("shop", "orders", 1, 1, 1, 1))
-        self.save(30, ("shop", "orders", 5, 400, 50, 20), ("gone", "x", 1, 7, 0, 0))
-        self.save(4, ("shop", "orders", 6, 500, 50, 20))
+        self.save(31, ("shop", "orders", 1, 2, 1, 1, 1))
+        self.save(30, ("shop", "orders", 5, 2, 400, 50, 20), ("gone", "x", 1, 2, 7, 0, 0))
+        self.save(4, ("shop", "orders", 6, 2, 500, 50, 20))
         r = self.sizes.show("sales")
         self.assertEqual((r["since"], [(t["name"], t["size"], t["before"]) for t in r["tables"]]), ("2026-05-01", [("events", 5000, None), ("orders", 940, 470)]))
         self.assertEqual(r["days"], [{"day": "2026-05-01", "sizes": {"shop": 470, "gone": 7}}, {"day": "2026-05-27", "sizes": {"shop": 570}},
