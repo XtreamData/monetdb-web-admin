@@ -35,6 +35,7 @@
 | 2026-12-25 | The helper may read the settings of the MonetDB server, for Admins only. It cannot change them, and never passes on the passphrase | Decided by the owner. Only the `monetdb` account can change them |
 | 2026-12-25 | The portal and its helper are system services, not containers | They need MonetDB's control socket, its server log, the readings of the host, and two separate Linux accounts. In a container each of these needs an opening to the host |
 | 2026-12-26 | The portal uses the MonetDB logo and its colours, `#000044` and `#0066FF`. The logo file is in this repository, in a version for dark backgrounds with white in place of the dark blue | Decided by the owner |
+| 2026-12-26 | The sign-in page and the left panel are `#000026`, darker than the logo's `#000044` | Decided by the owner. On a large area the logo's colour looks brighter than in the logo |
 | 2026-12-26 | The left panel stays in place and is 226 pixels wide. Only the content scrolls, except on a phone | Decided by the owner |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
