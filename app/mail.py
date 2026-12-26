@@ -2,6 +2,7 @@
 import base64
 import datetime as dt
 import email.message
+import email.policy
 import email.utils
 import json
 import logging
@@ -60,7 +61,7 @@ def send(settings, subject, text):
         if found[0] != host.lower():
             raise MailError(f"The password on the server is for {found[0]}, not for {host}. Set it again with: sudo bash /opt/monetdb-web-admin/scripts/mail_password.sh")
         secret = found[1]
-    message = email.message.EmailMessage()
+    message = email.message.EmailMessage(policy=email.policy.default.clone(max_line_length=900))      # a short limit breaks the subject
     message["Subject"] = " ".join(subject.split())[:200]
     message.set_content(text)
     ready(message, settings, settings["to"])

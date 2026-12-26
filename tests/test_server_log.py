@@ -18,7 +18,7 @@ LOG = """2026-12-23 23:31:47 MSG merovingian[42]: Merovingian 11.55.11 (Dec2025-
 2026-12-24 08:00:00 MSG sales[70]: arguments: /usr/bin/mserver5 --dbpath=/farm/sales
 2026-12-24 08:00:00 MSG sales[70]: # MonetDB 5 server v11.55.11 (Dec2025-SP5)
 2026-12-24 08:00:00 MSG sales[70]: # Serving database 'sales', using 4 threads
-2026-12-24 08:00:01 MSG sales[70]: # MonetDB/SQL module loaded
+2026-12-24 08:00:41 MSG sales[70]: # MonetDB/SQL module loaded
 2026-12-24 09:00:00 ERR sales[70]: #client0412: div_typeswitchloop: ERROR: 22012!division by zero.
 2026-12-24 09:00:00 ERR sales[70]: #client0412: createExceptionInternal: ERROR: MALException:batcalc./:22012!division by zero.
 2026-12-24 09:00:10 MSG control[42]: (local): served status list

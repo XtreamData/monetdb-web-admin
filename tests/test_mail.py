@@ -1,6 +1,7 @@
 """Emails about alerts, with a small mail server, and the script that sets the password."""
 import datetime as dt
 import email
+import email.policy
 import os
 import pty
 import select

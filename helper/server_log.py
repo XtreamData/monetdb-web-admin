@@ -19,6 +19,7 @@ HARMLESS = re.compile(r"invalid credentials for user '[^']*'\s*$")       # which
 
 SHOW = {"useful": {"error", "start", "other"}, "errors": {"error"}, "starts": {"start"}, "all": {"error", "start", "other", "routine"}}
 SAME_SECONDS = 600                            # the same message within this time is shown once
+START_SECONDS = 120                           # a large database takes a while to start
 MOST = 100                                    # entries in one answer
 FURTHEST = 32 * 1024 * 1024                   # bytes read for one answer
 LONGEST_SECONDS = 8
@@ -128,7 +129,7 @@ def read(path, show="useful", source=None, text="", since=None, before=None):
                 continue
             # A database that starts writes a dozen lines
             if last and kind == "start" and origin and last["kind"] == "start" and (last["source"], last["process"]) == (origin, process) \
-                    and (last["at"] - at).total_seconds() <= 5 and "exiting" not in words and "exiting" not in last["entry"]["text"]:
+                    and (last["at"] - at).total_seconds() <= START_SECONDS and "exiting" not in words and "exiting" not in last["entry"]["text"]:
                 entry = last["entry"]
                 keep_line(entry, original)
                 entry["lines_more"] += 1
