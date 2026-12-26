@@ -140,6 +140,8 @@ class Access(unittest.TestCase):
                 self.assertEqual(t.post("/api/maintenance/start", json={**work, **change}).status_code, code, change)
         self.assertEqual((len(saved), [s[:5] for s in started]), (1, [("sales", "vacuum", "shop", "orders", "ada")]))
         self.assertEqual(t.post("/api/maintenance/stop").status_code, 409)        # nothing runs
+        with mock.patch.object(server.upkeeping, "now", {"database": "sales"}), mock.patch.object(c, "connect", side_effect=AssertionError("asked the database")):
+            self.assertEqual(self.client("vic").get("/api/maintenance/running").json(), {"running": {"database": "sales"}})
 
     def test_history_filters_and_numbers(self):
         t, asked = self.client("vic"), []

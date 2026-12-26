@@ -51,7 +51,7 @@ code{font:12px "IBM Plex Mono",Consolas,monospace}
 .notice{background:#FBF0DC;color:#5E3900;border-radius:8px;padding:12px 16px;margin-bottom:18px}
 [hidden]{display:none!important}
 .btn{font:inherit;font-weight:500;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #A9B2CE;background:#fff;color:#0A0F2E;cursor:pointer}
-.btn:hover{background:#EEF2FC}.btn:disabled{color:#646C88;cursor:default}.btn.main{background:#0066FF;border-color:#0066FF;color:#fff}.btn.main:hover{background:#0052CC}
+.btn:hover{background:#EEF2FC}.btn:disabled{color:#646C88;cursor:default}.btn.main{background:#0066FF;border-color:#0066FF;color:#fff}.btn.main:hover{background:#0052CC}.btn:disabled,.btn.main:disabled{background:#E9ECF6;border-color:#C9CFE2;color:#646C88;cursor:not-allowed}
 label{display:flex;flex-direction:column;gap:4px;font-size:13px}
 input,select{font:inherit;height:36px;padding:0 10px;border:1px solid #7A84A3;border-radius:6px;background:#fff;color:#0A0F2E;width:100%}
 input:focus-visible,select:focus-visible{outline:3px solid #7FB2FF;outline-offset:1px}
@@ -71,7 +71,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 .btn.danger{color:#A3283F}#n-form>.acts{margin-top:16px}#s-form>.acts,#n-form>.acts{display:flex;gap:8px}#s-form summary{font:inherit}td .acts{align-items:center}#s-fields,.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px 24px;margin:16px 0}#s-fields label,.fields label{max-width:none}#d-ask-list{margin:8px 0;padding-left:20px}#d-ask-list:empty{display:none}#d-ask-name{margin:12px 0 16px}#d-ask-name[hidden]{display:none}.check{display:flex;flex-direction:row;gap:8px;align-items:flex-start;margin-top:12px;font-size:14px}.check input{width:18px;height:18px;margin:2px 0 0;flex:none}dialog{border:0;border-radius:10px;padding:24px;max-width:560px;width:calc(100% - 40px)}dialog::backdrop{background:rgba(0,0,38,.6)}dialog h2{margin-bottom:8px}dialog .acts{display:flex;gap:8px;margin-top:16px}
 #h-form label{flex-basis:130px}.nobreak{white-space:nowrap}.client{min-width:120px;max-width:200px;overflow-wrap:break-word}.why{color:#A3283F;margin-bottom:4px;overflow-wrap:anywhere}.why.quiet{color:#535B78}.trio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:18px;margin-bottom:18px}.trio .card{margin:0;min-width:0}
 .key{display:inline-flex;align-items:center;gap:6px;margin-right:12px}.key::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--c)}
-.going{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;background:#E3EDFF;border:1px solid #A9C6FF;border-radius:8px;padding:14px 20px;margin-bottom:18px}.going b{font-weight:600}
+.going{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;background:#E3EDFF;border:1px solid #A9C6FF;border-radius:8px;padding:14px 20px;margin-bottom:18px}.going b{font-weight:600}.going .grow{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}#w-form>:is(.err,.ok){margin-top:12px}.turning{flex:none;width:20px;height:20px;border:3px solid #A9C6FF;border-top-color:#0066FF;border-radius:50%;animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}@media (prefers-reduced-motion:reduce){.turning{animation-duration:4s}}
 .either{display:flex;flex-wrap:wrap;gap:14px;margin:12px 0 16px}.either label{position:relative;flex:1 1 280px;padding:14px 16px;border:2px solid #D8DEEE;border-radius:8px;cursor:pointer}.either b{font-size:15px;font-weight:600}.either input{position:absolute;opacity:0;width:1px;height:1px}.either label:has(:checked){border-color:#0066FF;background:#F1F6FF}.either label:has(:focus-visible){outline:3px solid #7FB2FF;outline-offset:1px}
 #w-cost{flex:1 1 240px;align-self:center}.turn{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 14px;padding:12px 0;border-top:1px solid #E3E7F2}.turn>b{width:170px;font-weight:600;line-height:36px}.turn>span{line-height:36px}.turn label{width:150px}#w-plan .top .btn{margin-bottom:6px}
 .ran{font-variant-numeric:tabular-nums}.ran :is(th,td):is(:nth-child(5),:nth-child(6)){text-align:right;white-space:nowrap}.ran td:first-child{white-space:nowrap}.ran td{vertical-align:top;overflow-wrap:anywhere}.ran .hint{margin-top:4px}
@@ -203,14 +203,14 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <section data-page="maintenance" hidden>
 <header><div><h1>Maintenance</h1><div class="sub">Keeps tables fast and small. It never changes what is in them.</div></div><label style="width:170px">Database<select id="w-db"></select></label></header>
 <div class="notice" id="w-note" role="status" hidden></div>
+<div class="going" id="w-going" role="status" hidden><span class="turning" aria-hidden="true"></span><div class="grow"><b id="w-going-title"></b><div class="hint" id="w-going-text"></div></div><button class="btn" id="w-stop" type="button" data-admin>Stop After This Table</button></div>
 <div id="w-body" hidden>
-<div class="going" id="w-going" role="status" hidden><div><b id="w-going-title"></b><div class="hint" id="w-going-text"></div></div><button class="btn" id="w-stop" type="button" data-admin>Stop After This Table</button></div>
 <form class="card" id="w-form" data-admin><h2>Run now</h2>
 <div class="either" role="radiogroup" aria-label="Action">
 <label><input type="radio" name="w-action" value="analyze" checked><b>Update statistics</b><span class="hint">MonetDB studies the values of each column, so that it can choose a faster way to run queries. Useful after loading or changing a lot of data.</span></label>
 <label><input type="radio" name="w-action" value="vacuum"><b>Clean up texts</b><span class="hint">MonetDB writes the text columns again, without texts that are no longer used. Useful for tables with many changed texts, not right after one big delete.</span></label></div>
 <div class="pick"><label>Schema<select id="w-schema"></select></label><label style="width:220px">Table<select id="w-table"></select></label><div class="hint" id="w-cost"></div><button class="btn main" id="w-start">Start</button></div>
-<p class="err" id="w-err" role="alert" hidden></p></form>
+<p class="err" id="w-err" role="alert" hidden></p><p class="ok" id="w-done" role="status" hidden></p></form>
 <form class="card" id="w-plan"><div class="top"><div><h2>Schedule</h2><p class="hint">For all tables of this database, one after another. Only if the database runs at that time</p></div><button class="btn" id="w-save" data-admin>Save Schedule</button></div>
 <div id="w-turns"></div><p class="err" id="w-plan-err" role="alert" hidden></p><p class="ok" id="w-plan-ok" role="status" hidden></p></form>
 <div class="card"><h2>Results</h2><p class="hint">Newest first, kept for one year</p><p class="err" id="w-rows-err" role="alert" hidden></p>

@@ -529,6 +529,12 @@ def show_maintenance(database: str, _=Depends(viewer)):
         raise HTTPException(503, "The portal's database is not reachable, so maintenance cannot be shown now.") from None
 
 
+@app.get("/api/maintenance/running")
+def maintenance_running(_=Depends(viewer)):
+    """From memory only, because the database can be slow exactly while maintenance runs."""
+    return {"running": upkeeping.now}
+
+
 @app.get("/api/maintenance/results")
 def maintenance_results(database: str, before: int = 2 ** 62, _=Depends(viewer)):
     try:
