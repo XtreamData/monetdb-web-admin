@@ -143,6 +143,16 @@ An Admin can delete a database that is stopped, after typing its name. Never `we
 - **Values** are the columns, **texts** the strings that belong to them, and **indexes** everything MonetDB made to search faster, also for keys.
 - **The sizes of tables** are kept for a year in `table_sizes`. For one table, the page shows everything `sys.storage` tells about its columns and keys. That is read when someone asks for it, and is not kept.
 
+## Table maintenance
+
+- **Update statistics** (`sys.analyze`) reads a table completely. MonetDB finds out whether its columns are sorted and unique, and their lowest and highest values, to choose better plans.
+- **Clean up texts** (`sys.vacuum`) writes the text columns again, without texts that are no longer used. It helps after many texts were changed. It does not free the space of deleted rows whose places are not used again yet, and does nothing for numbers.
+- **One table at a time,** for the whole server. The backend asks the helper for one table, waits until it is done, stores the result in `maintenance_runs`, and goes on with the next. An Admin can stop it after the current table. It goes on when the browser is closed, but not when the portal restarts.
+- **The names of a schema and table** go to MonetDB as values, never as a part of the statement. The helper first checks that the table exists and is not one of MonetDB's own.
+- **Disk space:** before cleaning up a table, the backend checks that there is room for a copy of its text columns, and 1 GB more.
+- **A table that someone is changing** cannot be cleaned up at that moment. MonetDB refuses it and nothing changes.
+- **The schedule** is in `jobs`, in the time of the server. If the database does not run at that time, that turn is skipped. If both actions are due, cleaning up comes first.
+
 ## Settings of a database
 
 An Admin can change six settings: memory limit, connections, worker threads, threads for `COPY INTO`, idle timeout and read-only. A Viewer can see them. The list and the lowest and highest values are in `helper/helper.py`.

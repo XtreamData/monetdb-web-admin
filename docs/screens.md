@@ -9,7 +9,8 @@ The mock-up shows where the portal is heading. All figures in it are sample data
 | Alerts | Readings, active queries | Change the rules | 6, works in the portal |
 | Query History | `sys.querylog_catalog`, `sys.querylog_calls`, `sys.queue('ALL')`, `sys.sessions`, stored in `webadmin` | None. Turned on and off in Settings | 3, works |
 | Databases | `monetdb status -l` | `monetdb create`, `start`, `stop`, `kill`, `lock`, `release`, `set`, `inherit`, `destroy` | 4. Works, also with `snapshot create` before `destroy` |
-| Storage and statistics | `sys.tablestorage`, `sys.storage`, `sys.statistics`, `sys.deltas` | `sys.analyze`, `sys.vacuum` | 5. Sizes work |
+| Storage | `sys.storage`, `sys.deltas` | Measure now | 5, works |
+| Maintenance | `sys.storage`, results stored in `webadmin` | `sys.analyze`, `sys.vacuum`, and their schedule | 5, works |
 | Backups | `monetdb snapshot list` | `monetdb snapshot create`, `restore`, `destroy` | 8 |
 | Configuration | `monetdb get all`, `monetdbd get all` | `monetdb set`, `monetdbd set` | 4 |
 | Logs and tracing | MonetDB log, `logging.compinfo` | `logging.setcomplevel`, `logging.resetlayerlevel` | 6 |
@@ -24,6 +25,7 @@ Added in milestone 2, not in the mock-up: sign-in, users, audit log and portal s
 ![Query history](images/portal-history.png)
 ![Databases](images/portal-databases.png)
 ![Storage](images/portal-storage.png)
+![Maintenance](images/portal-maintenance.png)
 
 ![Settings of a database](images/portal-database-settings.png)
 ![Create a database](images/portal-database-create.png)

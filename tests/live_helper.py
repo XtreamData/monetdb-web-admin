@@ -1,6 +1,6 @@
 """Checks against a real MonetDB that the helper sees who ran a query, from where, and whether it failed or was stopped.
 
-Uses testdb only, and reads and changes no tables. scripts/deploy.sh runs it as the helper's own account.
+Uses testdb only. Maintenance is tried on a small table that the portal itself made there. scripts/deploy.sh runs it as the helper's own account.
 """
 import json
 import logging
@@ -80,6 +80,24 @@ if tables["tables"]:
 print(f"The helper measures tables: {len(tables['tables'])} in testdb.")
 
 other = db._connect(DATABASE)
+
+# Maintenance: it works, the table holds the same afterwards, and MonetDB's own tables are refused
+SAME = "SELECT * FROM webadmin.alert_rules ORDER BY rule_id"
+cur = other.cursor()
+cur.execute(SAME)
+before = cur.fetchall()
+for do in ("texts", "analyze", "vacuum"):
+    done = h.answer(json.dumps({"do": do, "database": DATABASE, "schema": "webadmin", "table": "alert_rules"}))
+    if not done["ok"] and done.get("code") != "conflict":
+        sys.exit(f"The helper cannot do maintenance ({do}) in testdb: {done}")
+    refused = h.answer(json.dumps({"do": do, "database": DATABASE, "schema": "sys", "table": "_tables"}))
+    if refused.get("code") != "gone":
+        sys.exit(f"Maintenance ({do}) of MonetDB's own tables should be refused, but the helper answers: {refused}")
+cur.execute(SAME)
+if not before or cur.fetchall() != before:
+    sys.exit("A table in testdb is not the same after maintenance.")
+print("The helper updates statistics and cleans up texts, and the table stays the same.")
+
 other.cursor().execute("SET optimizer = 'default_pipe'")        # so that the queries of this test are logged
 h.LOGIN = "nobody"                            # otherwise the helper leaves out its own queries
 errors = {}

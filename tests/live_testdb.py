@@ -25,7 +25,8 @@ def clean():
         cur.execute("DELETE FROM webadmin.query_log_rules WHERE database_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.query_history WHERE query_owner = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.alerts WHERE alert_key = %s", (NAME,))
-        for table in ("table_sizes", "size_measurements"):
+        cur.execute("DELETE FROM webadmin.jobs WHERE database_id IN (SELECT database_id FROM webadmin.monitored_databases WHERE database_name = %s)", (NAME,))
+        for table in ("table_sizes", "size_measurements", "maintenance_runs"):
             cur.execute(f"DELETE FROM webadmin.{table} WHERE database_id = %s", (NOWHERE,))
         cur.execute("DELETE FROM webadmin.monitored_databases WHERE database_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.servers WHERE server_name = %s", (NAME,))
@@ -92,6 +93,15 @@ try:
     assert store.query_history_older_than(dt.datetime(2002, 1, 1)) == 1
     assert store.remove_queries_older_than(dt.datetime(2002, 1, 1)) == 1
     assert len(store.find_queries(database=NAME)) == 2
+
+    store.save_maintenance_jobs(i, {"analyze": "0 3 * * 0", "vacuum": "0 4 * * *"})
+    store.save_maintenance_jobs(i, {"analyze": "0 5 * * *", "vacuum": None}, a.entry(NAME, "change_maintenance_schedule"))
+    assert {k: v for k, v in store.maintenance_jobs().items() if k[0] == i} == {(i, "analyze"): ("0 5 * * *", True)}, store.maintenance_jobs()
+    store.add_maintenance_runs([(NOWHERE, "vacuum", "s", odd, old, now, "succeeded", None, 5, NAME),
+                                (NOWHERE, "analyze", None, None, now, now, "skipped", odd, None, NAME)], dt.datetime(1990, 1, 1))
+    ran = store.maintenance_runs(NOWHERE, 2 ** 62, 50)
+    assert [(r["action"], r["table"], r["outcome"], r["error"], r["freed"]) for r in ran] == [("analyze", None, "skipped", odd, None), ("vacuum", odd, "succeeded", None, 5)], ran
+    assert ran[1]["started"] == old and [r["id"] for r in store.maintenance_runs(NOWHERE, ran[0]["id"], 50)] == [ran[1]["id"]]
 
     day, then = dt.date(2026, 5, 2), dt.date(2026, 5, 1)
     never = dt.date(1990, 1, 1)

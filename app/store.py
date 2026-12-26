@@ -219,6 +219,42 @@ def sizes_per_day(database_id, first):
         return [(day, schema, int(size)) for day, schema, size in cur.fetchall()]
 
 
+# --- table maintenance --------------------------------------------------------------
+
+def maintenance_jobs():
+    """{(database_id, kind): (cron schedule, enabled)}"""
+    with transaction() as cur:
+        cur.execute("SELECT database_id, job_kind, cron_schedule, is_enabled FROM webadmin.jobs WHERE job_kind IN ('analyze', 'vacuum')")
+        return {(r[0], r[1]): (r[2], r[3]) for r in cur.fetchall()}
+
+
+def save_maintenance_jobs(database_id, jobs, audit=None):
+    """jobs: {kind: cron schedule, or None for off}"""
+    with transaction() as cur:
+        for kind, cron in jobs.items():
+            cur.execute("DELETE FROM webadmin.jobs WHERE database_id = %s AND job_kind = %s", (database_id, kind))
+            if cron:
+                cur.execute("INSERT INTO webadmin.jobs (database_id, job_kind, cron_schedule, is_enabled) VALUES (%s, %s, %s, TRUE)",
+                            (database_id, kind, cron))
+        write_audit(cur, audit)
+
+
+def add_maintenance_runs(rows, oldest):
+    with transaction() as cur:
+        cur.executemany("INSERT INTO webadmin.maintenance_runs (database_id, job_kind, schema_name, table_name, started_at, finished_at,"
+                        " outcome, error_message, freed_bytes, started_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+        cur.execute("DELETE FROM webadmin.maintenance_runs WHERE started_at < %s", (oldest,))
+
+
+def maintenance_runs(database_id, before, limit):
+    with transaction() as cur:
+        cur.execute("SELECT run_id, job_kind, schema_name, table_name, started_at, finished_at, outcome, error_message, freed_bytes, started_by"
+                    f" FROM webadmin.maintenance_runs WHERE database_id = %s AND run_id < %s ORDER BY run_id DESC LIMIT {int(limit)}",
+                    (database_id, before))
+        keys = ("id", "action", "schema", "table", "started", "finished", "outcome", "error", "freed", "by")
+        return [dict(zip(keys, r)) for r in cur.fetchall()]
+
+
 def query_log_rules():
     with transaction() as cur:
         cur.execute("SELECT database_name, is_enabled, minimum_ms FROM webadmin.query_log_rules")

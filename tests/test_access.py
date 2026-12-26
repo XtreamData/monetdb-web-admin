@@ -124,6 +124,23 @@ class Access(unittest.TestCase):
             self.assertEqual(t.get(path).status_code, 403, path)
         self.assertTrue(any(e["action"] == "refused" and e["user"] == "vic" for e in self.store.log))
 
+    def test_maintenance(self):
+        t, saved, started = self.client("ada"), [], []
+        with mock.patch.object(server.collector, "db_ids", {"sales": 1, "webadmin": 2}), \
+                mock.patch.object(store, "save_maintenance_jobs", lambda number, jobs, audit: saved.append((number, jobs, audit["detail"]))), \
+                mock.patch.object(server.upkeeping, "start", lambda *a: started.append(a)):
+            plan = {"database": "sales", "analyze": {"day": 0, "hour": 3}, "vacuum": None}
+            self.assertEqual(t.put("/api/maintenance/schedule", json=plan).status_code, 204)
+            self.assertEqual(saved, [(1, {"analyze": "0 3 * * 0", "vacuum": None}, "sales: update statistics every Sunday at 03:00, clean up texts off")])
+            for change, code in (({"database": "webadmin"}, 404), ({"database": "none"}, 404), ({"analyze": {"day": 7, "hour": 3}}, 422), ({"vacuum": {"day": None, "hour": 24}}, 422)):
+                self.assertEqual(t.put("/api/maintenance/schedule", json={**plan, **change}).status_code, code, change)
+            work = {"database": "sales", "action": "vacuum", "table_schema": "shop", "table": "orders"}
+            self.assertEqual(t.post("/api/maintenance/start", json=work).status_code, 202)
+            for change, code in (({"table_schema": None}, 400), ({"action": "drop"}, 422), ({"sql": "x"}, 422)):
+                self.assertEqual(t.post("/api/maintenance/start", json={**work, **change}).status_code, code, change)
+        self.assertEqual((len(saved), [s[:5] for s in started]), (1, [("sales", "vacuum", "shop", "orders", "ada")]))
+        self.assertEqual(t.post("/api/maintenance/stop").status_code, 409)        # nothing runs
+
     def test_history_filters_and_numbers(self):
         t, asked = self.client("vic"), []
 

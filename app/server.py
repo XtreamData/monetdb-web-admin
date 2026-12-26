@@ -23,6 +23,7 @@ import auth as a
 import collector as c
 import helper_client
 import history as h
+import maintenance
 import storage
 import store
 
@@ -42,6 +43,8 @@ auth = a.Auth()
 queries = h.QueryHistory(collector)
 table_sizes = storage.TableSizes(collector)
 alerts = al.Alerts(collector)
+upkeeping = maintenance.Maintenance(collector, table_sizes, lambda user, action, outcome, detail, error, address:
+                                    auth.note(a.entry(user, action, outcome, detail[:4000], error, address)))
 
 
 def every_minute():
@@ -50,6 +53,7 @@ def every_minute():
     finally:
         queries.every_minute()
         table_sizes.every_minute()
+        upkeeping.every_minute()
 
 
 collector.after_flush = every_minute
@@ -99,6 +103,9 @@ async def lifespan(_):
     yield
     quit_event.set()
     collector.stop()
+    upkeeping.end()
+    with contextlib.suppress(Exception):
+        auth.save_notes()
     queries.save()
     alerts.save()
 
@@ -397,7 +404,7 @@ def now(_=Depends(viewer)):
     with collector.lock:
         waiting = len(collector.waiting)
     return {"server": c.SERVER_NAME, "cores": c.CORES, "dbfarm": c.DBFARM, "at": iso(r["at"]),
-            "host": r["host"], "alerts": [{**x, "raised_at": iso(x["raised_at"])} for x in alerts.now()], "databases": r["databases"], "deleting": dict(DELETING), "status_error": collector.status_error,
+            "host": r["host"], "alerts": [{**x, "raised_at": iso(x["raised_at"])} for x in alerts.now()], "databases": r["databases"], "deleting": dict(DELETING), "maintaining": upkeeping.now, "status_error": collector.status_error,
             "certificate_days": (CERTIFICATE_ENDS - c.utcnow()).days if CERTIFICATE_ENDS else None,
             "store": {"error": collector.store_error, "last": iso(collector.last_stored), "waiting": waiting}}
 
@@ -509,6 +516,82 @@ def measure_storage(body: DatabaseAction, _=Depends(admin)):
     except Exception as e:
         log.warning("cannot store the sizes of tables: %s", e)
         raise HTTPException(503, "The sizes cannot be stored now.") from None
+
+
+# --- table maintenance (Viewer looks, Admin acts) ---------------------------------------------
+
+@app.get("/api/maintenance")
+def show_maintenance(database: str, _=Depends(viewer)):
+    try:
+        return upkeeping.show(database)
+    except Exception as e:
+        log.warning("cannot read the maintenance of tables: %s", e)
+        raise HTTPException(503, "The portal's database is not reachable, so maintenance cannot be shown now.") from None
+
+
+@app.get("/api/maintenance/results")
+def maintenance_results(database: str, before: int = 2 ** 62, _=Depends(viewer)):
+    try:
+        return upkeeping.results(database, before)
+    except Exception as e:
+        log.warning("cannot read the results of maintenance: %s", e)
+        raise HTTPException(503, "The results cannot be read now.") from None
+
+
+class MaintenanceStart(Body):
+    database: str = Field(max_length=255)
+    action: Literal["analyze", "vacuum"]
+    table_schema: str | None = Field(default=None, min_length=1, max_length=1024)
+    table: str | None = Field(default=None, min_length=1, max_length=1024)
+
+
+@app.post("/api/maintenance/start", status_code=202)
+def start_maintenance(body: MaintenanceStart, request: Request, me=Depends(admin)):
+    """Only starts it, because it can take hours. The page asks how it goes."""
+    if body.table and not body.table_schema:
+        raise HTTPException(400, "Choose the schema of this table.")
+    try:
+        upkeeping.start(body.database, body.action, body.table_schema, body.table, me["user_name"], address(request))
+    except helper_client.HelperError as e:
+        raise HTTPException(HELPER_STATUS.get(e.code, 503), str(e)) from None
+    return {}
+
+
+@app.post("/api/maintenance/stop", status_code=202)
+def stop_maintenance(request: Request, me=Depends(admin)):
+    try:
+        name = upkeeping.stop()
+    except helper_client.HelperError as e:
+        raise HTTPException(HELPER_STATUS.get(e.code, 503), str(e)) from None
+    auth.note(a.entry(me["user_name"], "stop_table_maintenance", detail=name, address=address(request)))
+    return {}
+
+
+class Turn(Body):
+    day: int | None = Field(default=None, ge=0, le=6)            # 0: Sunday. None: every day
+    hour: int = Field(ge=0, le=23)
+
+
+class MaintenanceSchedule(Body):
+    database: str = Field(max_length=255)
+    analyze: Turn | None                      # None: off
+    vacuum: Turn | None
+
+
+DAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+
+
+@app.put("/api/maintenance/schedule", status_code=204)
+def change_maintenance_schedule(body: MaintenanceSchedule, request: Request, me=Depends(admin)):
+    number = collector.db_ids.get(body.database)
+    if number is None or body.database == c.DATABASE:
+        raise HTTPException(404, "There is no such database, or it cannot have maintenance.")
+
+    def words(turn):
+        return "off" if turn is None else f"every {'day' if turn.day is None else DAYS[turn.day]} at {turn.hour:02}:00"
+    detail = f"{body.database}: update statistics {words(body.analyze)}, clean up texts {words(body.vacuum)}"
+    jobs = {kind: turn and maintenance.cron(turn.day, turn.hour) for kind, turn in (("analyze", body.analyze), ("vacuum", body.vacuum))}
+    saved(lambda: store.save_maintenance_jobs(number, jobs, a.entry(me["user_name"], "change_maintenance_schedule", detail=detail, address=address(request))))
 
 
 class NewDatabase(Body):

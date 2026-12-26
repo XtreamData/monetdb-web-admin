@@ -82,6 +82,11 @@ SQL = {
     # Rows that are deleted but still there. sys."storage" counts them as rows
     "deleted": 'SELECT t.name, max(d."deletes") FROM sys.deltas(%s) AS d JOIN sys.columns AS c ON c.id = d.id'
                ' JOIN sys.tables AS t ON t.id = c.table_id WHERE t."system" = FALSE GROUP BY t.name',
+    # Table maintenance. Neither changes what is in a table, and neither returns anything of it
+    "analyze": 'CALL sys."analyze"(%s, %s)',                     # MonetDB studies the values, to choose better plans
+    "vacuum": 'CALL sys."vacuum"(%s, %s)',                       # MonetDB writes the text columns again, without old texts
+    "kept": 'SELECT st.columnsize, st.heapsize, c."storage"'
+            f' FROM sys."storage"(%s, %s) AS st{_NAMES} WHERE t."system" = FALSE AND c.id IS NOT NULL',
     # Only for a new database, signed in as its administrator. Passwords go in as a hash, so they are in no list or log
     "first_password": "ALTER USER SET ENCRYPTED PASSWORD %s USING OLD PASSWORD %s",
     "add_login": 'CREATE USER "webadmin_helper" WITH ENCRYPTED PASSWORD %s NAME \'Web Admin helper\' SCHEMA "sys"',
@@ -101,7 +106,7 @@ MEMORY, CORES = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"), os.cpu
 # The settings an Admin can change, with the lowest and highest value. None: yes or no
 SETTINGS = {"memmaxsize": (1024 ** 3, MEMORY), "nclients": (10, 2000), "nthreads": (1, 4 * CORES), "ncopyintothreads": (1, 4 * CORES),
             "idletimeout": (0, 7 * 86400), "readonly": None}
-LONG_SECONDS = 4 * 3600                       # a snapshot of a large database, and deleting it
+LONG_SECONDS = 4 * 3600                       # a snapshot of a large database, deleting it, and maintenance of a large table
 COMMAND_SECONDS = 180                         # stopping can take a minute, and starting longer after a crash
 LOG_COMMAND = ["monetdbd", "get", "logfile", DBFARM]            # where MonetDB writes its server log
 SERVER_COMMAND = ["monetdbd", "get", "all", DBFARM]             # settings of the whole server, read only
@@ -585,7 +590,7 @@ def do_server(_):
 
 
 @contextlib.contextmanager
-def asking(name):
+def asking(name, seconds=180):
     """Gives ask(key, ...). Over a connection of its own, so that a slow answer does not keep the others waiting."""
     with databases.lock(name):
         databases.check(name)
@@ -595,12 +600,12 @@ def asking(name):
         cur = conn.cursor()
         cur.arraysize = 10000
         cur.execute(SQL[key], args or None)
-        return cur.fetchall()
+        return cur.fetchall() if cur.description else None
     try:
-        conn.settimeout(180)
+        conn.settimeout(seconds)
         yield ask
     except (pymonetdb.Error, OSError) as e:
-        log.warning("%s: cannot read sizes: %s", name, e)
+        log.warning("%s: %s", name, e)
         raise Refused("failed", "MonetDB did not accept this: " + str(e).strip()[:300]) from None
     finally:
         try:
@@ -627,10 +632,15 @@ def column_type(kind, digits, scale):
     return f"{kind}({digits})" if kind in ("varchar", "char", "blob") and digits else kind
 
 
-def do_columns(request):
-    schema, table = request.get("schema"), request.get("table")
-    if not all(isinstance(x, str) and 0 < len(x) <= 1024 for x in (schema, table)):
+def chosen_table(request):
+    names = request.get("schema"), request.get("table")
+    if not all(isinstance(x, str) and 0 < len(x) <= 1024 for x in names):
         raise Refused("invalid", "The request is not complete.")
+    return names
+
+
+def do_columns(request):
+    schema, table = chosen_table(request)
     with asking(request.get("database")) as ask:
         rows = ask("columns", schema, table)
     names = ("mode", "location", "count", "typewidth", "columnsize", "heapsize", "hashes", "phash", "imprints", "sorted", "revsorted", "unique", "orderidx")
@@ -960,8 +970,45 @@ def do_history_off(request):
     return {}
 
 
+def do_texts(request):
+    """Bytes of the text columns of one table. MonetDB needs up to this much more disk space while it writes them again."""
+    schema, table = chosen_table(request)
+    with asking(request.get("database")) as ask:
+        return {"bytes": bytes_of_texts(ask("kept", schema, table))}
+
+
+def bytes_of_texts(columns):
+    if not columns:
+        raise Refused("gone", "This table does not exist, or it is one of MonetDB's own.")
+    return sum(int(values or 0) + int(heap) for values, heap, _ in columns if heap)
+
+
+def maintain(action):
+    def do(request):
+        """One table. The names go in as values, never as a part of the statement."""
+        schema, table = chosen_table(request)
+        name = request.get("database")
+        with asking(name, LONG_SECONDS) as ask:
+            columns = ask("kept", schema, table)
+            before = bytes_of_texts(columns)
+            if action == "vacuum" and any(kind for *_, kind in columns):
+                # For one column MonetDB refuses this, but for a whole table it does not check
+                raise Refused("compressed", "This table has compressed columns. MonetDB cannot clean those up.")
+            try:
+                ask(action, schema, table)
+            except pymonetdb.Error as e:
+                if "conflict" not in str(e).lower():
+                    raise
+                log.info("%s: %s of %s.%s met a change by someone else", name, action, schema, table)
+                raise Refused("conflict", "Someone was changing this table. Nothing was changed. Try again later.") from None
+            log.info("%s: %s of %s.%s", name, action, schema, table)
+            return {"freed": max(0, before - bytes_of_texts(ask("kept", schema, table))) if action == "vacuum" else None}
+    return do
+
+
 # Everything the portal can ask for
-ACTIONS = {"status": do_status, "server": do_server, "storage": do_storage, "columns": do_columns, "activity": do_activity,
+ACTIONS = {"status": do_status, "server": do_server, "storage": do_storage, "columns": do_columns, "texts": do_texts,
+           "analyze": maintain("analyze"), "vacuum": maintain("vacuum"), "activity": do_activity,
            "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
            "history": do_history, "history_off": do_history_off,
            **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},

@@ -93,7 +93,7 @@ class Helper(unittest.TestCase):
         self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off",
                                           "database_start", "database_stop", "database_lock", "database_release",
                                           "settings", "change_settings", "create",
-                                          "database_kill", "delete", "server", "storage", "columns"})
+                                          "database_kill", "delete", "server", "storage", "columns", "texts", "analyze", "vacuum"})
         self.assertEqual(list(h.MONETDB.values()), [["monetdb", "create"], ["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"],
                                                     ["monetdb", "set"], ["monetdb", "inherit"], ["monetdb", "get", "all"], ["monetdb", "kill"],
                                                     ["monetdb", "destroy", "-f"], ["monetdb", "snapshot", "create"], ["monetdb", "snapshot", "list"]])
@@ -102,18 +102,19 @@ class Helper(unittest.TestCase):
         self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items()},
                          {"role": "SET", "plan": "SET", "recent": "SELECT", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
                           "log_on": "CALL", "log_off": "CALL", "log_empty": "CALL", "log_texts": "SELECT", "log_calls": "SELECT",
-                          "sizes": "SELECT", "columns": "SELECT", "deleted": "SELECT", "first_password": "ALTER", "add_login": "CREATE", "add_rights": "GRANT"})
+                          "sizes": "SELECT", "columns": "SELECT", "deleted": "SELECT", "analyze": "CALL", "vacuum": "CALL", "kept": "SELECT", "first_password": "ALTER", "add_login": "CREATE", "add_rights": "GRANT"})
         self.assertEqual([h.SQL[k] for k in ("first_password", "add_login", "add_rights")],
                          ["ALTER USER SET ENCRYPTED PASSWORD %s USING OLD PASSWORD %s",
                           'CREATE USER "webadmin_helper" WITH ENCRYPTED PASSWORD %s NAME \'Web Admin helper\' SCHEMA "sys"',
                           'GRANT "sysadmin" TO "webadmin_helper"'])
         self.assertEqual([h.SQL[k] for k in ("pause", "resume", "stop")],
                          ["CALL sys.pause(%s, %s)", "CALL sys.resume(%s, %s)", "CALL sys.stop(%s, %s)"])
+        self.assertEqual([h.SQL[k] for k in ("analyze", "vacuum")], ['CALL sys."analyze"(%s, %s)', 'CALL sys."vacuum"(%s, %s)'])
         self.assertTrue(h.SQL["queue"].endswith("FROM sys.queue('ALL')") and h.SQL["sessions"].endswith("FROM sys.sessions"))
         self.assertEqual([h.SQL["role"], h.SQL["plan"]], ["SET ROLE sysadmin", "SET optimizer = 'minimal_pipe'"])
         self.assertEqual([h.SQL[k] for k in ("log_on", "log_off", "log_empty")],
                          ["CALL sys.querylog_enable(%s)", "CALL sys.querylog_disable()", "CALL sys.querylog_empty()"])
-        self.assertEqual({v.split(" FROM ")[1] for k, v in h.SQL.items() if v.startswith("SELECT") and k not in ("sizes", "columns", "deleted")},
+        self.assertEqual({v.split(" FROM ")[1] for k, v in h.SQL.items() if v.startswith("SELECT") and k not in ("sizes", "columns", "deleted", "kept")},
                          {"sys.queue('ALL') AS q LEFT JOIN sys.sessions AS s ON q.sessionid = s.sessionid AND q.username = s.username",
                           "sys.queue('ALL')", "sys.sessions", "sys.querylog_catalog", "sys.querylog_calls"})
         self.assertEqual(h.STATUS_COMMAND, ["monetdb", "status", "-l"])
@@ -484,7 +485,7 @@ class Helper(unittest.TestCase):
 
     def test_sizes_come_from_names_and_numbers_only(self):
         names = {"sys.schemas", "sys.tables", "sys.columns"}
-        for key, tables in (("sizes", names | {'sys."storage"'}), ("columns", names | {'sys."storage"'}), ("deleted", {"sys.deltas", "sys.tables", "sys.columns"})):
+        for key, tables in (("sizes", names | {'sys."storage"'}), ("columns", names | {'sys."storage"'}), ("kept", names | {'sys."storage"'}), ("deleted", {"sys.deltas", "sys.tables", "sys.columns"})):
             sql = h.SQL[key]
             self.assertEqual(set(re.findall(r'(?:FROM|JOIN) (\S+?)(?:\(| )', sql)), tables, key)
             self.assertNotIn(";", sql)
@@ -522,6 +523,46 @@ class Helper(unittest.TestCase):
         for bad in ({"schema": None}, {"table": ""}, {"table": ["x"]}, {"schema": "x" * 1025}):
             r, conn = self.once(rows, **{"do": "columns", "database": "sales", "schema": "shop", "table": "orders", **bad})
             self.assertEqual((r["code"], conn.cursor.called), ("invalid", False))
+
+    def maintain(self, do, columns, problem=None, **request):
+        conn, ran = mock.Mock(), []
+        cur = conn.cursor.return_value
+
+        def execute(sql, args):
+            ran.append((sql, args))
+            cur.description = None if sql.startswith("CALL") else True
+            if problem and sql.startswith("CALL"):
+                raise problem
+        cur.execute.side_effect = execute
+        cur.fetchall.side_effect = columns
+        with mock.patch.object(h.databases, "_connect", return_value=conn):
+            return self.ask(**{"do": do, "database": "sales", "schema": "shop", "table": "orders", **request}), ran, conn
+
+    def test_maintenance_of_a_table(self):
+        columns = [(400, 9000, None), (800, 0, None), (400, None, None)]
+        r, ran, conn = self.maintain("vacuum", [columns, [(400, 3000, None), (800, 0, None)]])
+        self.assertEqual((r, ran), ({"ok": True, "freed": 6000}, [(h.SQL["kept"], ("shop", "orders")), (h.SQL["vacuum"], ("shop", "orders")), (h.SQL["kept"], ("shop", "orders"))]))
+        conn.settimeout.assert_called_with(h.LONG_SECONDS)
+        conn.close.assert_called_once()
+        odd = "a'); drop table x; --"
+        r, ran, _ = self.maintain("analyze", [columns], table=odd)
+        self.assertEqual((r, ran), ({"ok": True, "freed": None}, [(h.SQL["kept"], ("shop", odd)), (h.SQL["analyze"], ("shop", odd))]))
+        self.assertEqual(self.maintain("texts", [columns])[0], {"ok": True, "bytes": 9400})
+
+    def test_maintenance_that_is_refused(self):
+        for do in ("analyze", "vacuum", "texts"):
+            r, ran, _ = self.maintain(do, [[]])                  # also what MonetDB's own tables give
+            self.assertEqual((r["code"], len(ran)), ("gone", 1))
+            for request, code in (({"database": "webadmin"}, "protected"), ({"database": "old"}, "stopped"), ({"table": None}, "invalid"), ({"schema": ""}, "invalid")):
+                r, ran, _ = self.maintain(do, [], **request)
+                self.assertEqual((r["code"], ran), (code, []))
+        r, ran, _ = self.maintain("vacuum", [[(1, 5, "DICT")]])
+        self.assertEqual((r["code"], len(ran)), ("compressed", 1))
+        r, _, _ = self.maintain("vacuum", [[(1, 5, None)]], h.pymonetdb.OperationalError("25S01!TRANSACTION CONFLICT in storage_api.vacuum_col shop.orders"))
+        self.assertEqual(r["code"], "conflict")
+        with self.assertLogs(h.log):
+            r, _, _ = self.maintain("vacuum", [[(1, 5, None)]], h.pymonetdb.OperationalError("disk is full"))
+        self.assertEqual((r["code"], "disk is full" in r["error"]), ("failed", True))
 
     def test_settings_of_the_server(self):
         text = ("   property            value\nhostname         db01\nstatus           monetdbd[7] 11.55.11 (Dec2025-SP5) is serving this dbfarm\n"

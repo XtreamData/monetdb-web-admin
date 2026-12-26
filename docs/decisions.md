@@ -41,6 +41,9 @@
 | 2026-12-26 | The helper may read the names, types, row counts and sizes of tables and columns. Viewers see them too. Only an Admin can start a measurement | Decided by the owner. Viewers already see the same names in queries |
 | 2026-12-26 | Sizes of tables are measured once a day and kept for a year. The page Storage comes after Databases in the panel | Decided by the owner |
 | 2026-12-26 | For a chosen table, the page Storage shows every field of `sys.storage` | Decided by the owner |
+| 2026-12-26 | The helper may update the statistics of a table (`sys.analyze`), and clean up its texts (`sys.vacuum`). Admins only, never for `webadmin` or MonetDB's own tables. Viewers see the schedule and the results | Decided by the owner. Neither changes what is in a table |
+| 2026-12-26 | The page Maintenance comes after Storage in the panel. Its results are kept for a year, and schedules are off until an Admin turns them on | Decided by the owner |
+| 2026-12-26 | Cleaning up skips tables with compressed columns | MonetDB refuses this for one column, but does not check it for a whole table |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 

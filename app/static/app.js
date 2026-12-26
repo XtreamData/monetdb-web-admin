@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'storage', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
+const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'storage', 'maintenance', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -75,6 +75,7 @@ async function confirmDatabase(d, title, text, list, yes, connected, go, typed) 
     const names = [...new Set(a.sessions.map((s) => s.user + (s.application ? ' (' + s.application + ')' : '')))];
     line = !n ? 'Nobody is connected now.' : (n === 1 ? '1 session is' : n + ' sessions are') + ' connected now: ' + names.slice(0, 6).join(', ') + (names.length > 6 ? ' and others' : '') + '. ' + (busy === 1 ? '1 query is' : (busy || 'No') + ' queries are') + ' running or paused.';
   } catch (e) { line = 'It is not known who is connected. ' + (e.status ? e.message : ''); }
+  const busy = nowData && nowData.maintaining; if (busy && busy.database === d.name) line += ' Table maintenance is running, and is cut off by this.';
   if ($('d-ask').dataset.about === about) who.textContent = line;
 }
 function askDelete(d) {
@@ -322,9 +323,9 @@ async function refresh() {
 }
 function openPage() {
   const p = page(); document.querySelector('main').scrollTop = 0; $('secret').hidden = true; $('secret').replaceChildren();
-  ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; closeNew();
+  ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; closeNew();
   ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
-  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'storage') openStorage(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
+  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'storage') openStorage(); else if (p === 'maintenance') openMaintenance(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
   else if (p !== 'password') refresh();
 }
 
@@ -334,9 +335,9 @@ $('si-show').addEventListener('click', () => { showPassword($('si-pass').type ==
 $('signin-form').addEventListener('submit', () => showPassword(false), true);
 function showSignIn(why) {
   showPassword(false);
-  closeNew(); me = null; nowData = null; ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
+  closeNew(); me = null; nowData = null; upkeep = null; ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
-  ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret', 't-db', 't-tiles', 't-y', 't-days', 't-x', 't-rows', 't-cols'].forEach((id) => $(id).replaceChildren());
+  ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret', 't-db', 't-tiles', 't-y', 't-days', 't-x', 't-rows', 't-cols', 'w-db', 'w-schema', 'w-table', 'w-turns', 'w-rows'].forEach((id) => $(id).replaceChildren());
 }
 function start(user) {
   me = user; $('signin').hidden = true; $('shell').hidden = false; $('si-pass').value = '';
@@ -515,7 +516,7 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', update_statistics: 'Update statistics', clean_up_texts: 'Clean up texts', stop_table_maintenance: 'Stop table maintenance', change_maintenance_schedule: 'Maintenance schedule', refused: 'Refused' };
 let auditLast = null;
 // --- Storage. Sizes come from the last nightly measurement, columns from the database itself
 let stored = null, storageAsk = 0, columnAsk = 0, chosenTable = null;
@@ -601,6 +602,109 @@ $('t-now').addEventListener('click', async () => {
   b.disabled = false; b.textContent = 'Measure Now'; if (!me || $('t-db').value !== name) return;
   if (problem) message('t-note', problem); else await loadStorage();
 });
+// --- Maintenance of tables
+let upkeep = null, upkeepAsk = 0, lastRun = null;
+const WORK = { analyze: ['Update statistics', 'Updating statistics', 'Update the statistics of '], vacuum: ['Clean up texts', 'Cleaning up texts', 'Clean up the texts of '] };
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const options = (list) => list.map(([v, t]) => { const o = el('option', t); o.value = v; return o; });
+async function openMaintenance() {
+  if (!nowData) await refresh();
+  if (!me || !nowData) return;
+  const names = (nowData.databases || []).map((d) => d.name).filter((n) => n !== 'webadmin'), pick = $('w-db'), was = pick.value;
+  pick.replaceChildren(...options(names.map((n) => [n, n]))); if (names.includes(was)) pick.value = was;
+  await loadMaintenance(true);
+}
+// fresh: also the choices and the schedule, which someone may be filling in otherwise
+async function loadMaintenance(fresh) {
+  const name = $('w-db').value, turn = ++upkeepAsk;
+  if (fresh) { ['w-note', 'w-err', 'w-plan-err', 'w-plan-ok', 'w-rows-err'].forEach((id) => message(id, '')); }
+  if (!name) { $('w-body').hidden = true; return message('w-note', 'There is no database to show.'); }
+  let d, list; try { [d, list] = await Promise.all([api('/api/maintenance?database=' + encodeURIComponent(name)), api('/api/maintenance/results?database=' + encodeURIComponent(name))]); }
+  catch (e) { if (me && turn === upkeepAsk) { if (fresh) $('w-body').hidden = true; message('w-note', e.status ? e.message : 'The portal service is not answering.'); } return; }
+  if (!me || turn !== upkeepAsk) return;
+  const ended = upkeep && upkeep.database === name && upkeep.running && !d.running;
+  upkeep = d; $('w-body').hidden = false; message('w-note', '');
+  drawGoing();
+  if (fresh || ended) { drawChoice(); if (fresh) drawTurns(); }
+  if (fresh || !$('w-rows').dataset.older) drawRuns(list, true);
+}
+function drawGoing() {
+  const r = upkeep.running, here = r && r.database === upkeep.database; $('w-going').hidden = !r; $('w-start').disabled = !!r; if (!r) return;
+  $('w-going-title').textContent = WORK[r.action][1] + (here ? '' : ' in ' + r.database) + (r.of ? ': table ' + r.number + ' of ' + r.of : '');
+  $('w-going-text').textContent = (r.table ? r.schema + '.' + r.table : 'Looking which tables there are') + ', started ' + when(r.started) + ' by ' + (r.by === 'Schedule' ? 'the schedule' : r.by) + (r.stopping ? '. It stops after this table' : '');
+  $('w-stop').disabled = r.stopping; $('w-stop').textContent = r.of === 1 ? 'Stop' : 'Stop After This Table'; $('w-stop').hidden = me.role !== 'admin' || r.of === 1;
+}
+function drawChoice() {
+  const pick = $('w-schema'), was = pick.value, schemas = [...new Set(upkeep.tables.map((t) => t.schema))].sort();
+  pick.replaceChildren(...options([['', 'All'], ...schemas.map((x) => [x, x])])); pick.value = schemas.includes(was) ? was : ''; drawTableChoice();
+}
+function drawTableChoice() {
+  // A table is known by its place in the list, because the same name can be in several schemas
+  const only = $('w-schema').value, pick = $('w-table'), was = pick.selectedOptions[0] && pick.selectedOptions[0].dataset.full, full = (t) => t.schema + '.' + t.name;
+  const list = upkeep.tables.map((t, i) => [t, i]).filter(([t]) => !only || t.schema === only).sort(([a], [b]) => full(a).localeCompare(full(b)));
+  pick.replaceChildren(...options([['', 'All'], ...list.map(([t, i]) => [i, only ? t.name : full(t)])])); list.forEach(([t], n) => { pick.options[n + 1].dataset.full = full(t); if (full(t) === was) pick.selectedIndex = n + 1; });
+  drawCost();
+}
+function chosenWork() {
+  const action = document.querySelector('[name=w-action]:checked').value, schema = $('w-schema').value, one = $('w-table').value === '' ? null : upkeep.tables[$('w-table').value];
+  const list = one ? [one] : upkeep.tables.filter((t) => (!schema || t.schema === schema) && (action === 'analyze' || t.texts)), all = one ? one.schema + '.' + one.name : schema ? 'schema ' + schema : 'all tables';
+  const many = list.length + (upkeep.more ? ' or more' : '') + (list.length === 1 && !upkeep.more ? ' table' : ' tables'), sum = list.reduce((n, t) => n + t.size, 0);
+  return { action, one, schema: one ? one.schema : schema || null, table: one ? one.name : null, title: one ? all : schema ? 'the tables in schema ' + schema : 'all tables of ' + upkeep.database,
+    size: !upkeep.measured ? 'The tables have not been measured yet, so their size is not known.' : one ? all + ', ' + (one.size ? size(one.size) : 'empty') : many + (action === 'vacuum' ? ' with texts' : '') + ', ' + (sum ? size(sum) : '0 B') + (list.length === 1 ? '' : ' together'), list };
+}
+function drawCost() {
+  const w = chosenWork(), most = Math.max(0, ...w.list.map((t) => t.texts ? t.texts + t.values : 0)), free = nowData && nowData.host && nowData.host.disk_free;
+  $('w-cost').replaceChildren(el('div', w.size), el('div', w.action === 'analyze' ? 'Reads these tables completely, so the disk is busy meanwhile.' : !upkeep.measured ? '' : !most ? 'There are no texts to clean up.' : 'Needs up to ' + size(most) + ' of free disk space.' + (free ? ' ' + size(free) + ' is free.' : '')));
+}
+function drawTurns() {
+  const can = me.role === 'admin';
+  $('w-turns').replaceChildren(...['analyze', 'vacuum'].map((kind) => {
+    const now = upkeep.schedule[kind], box = el('div', undefined, 'turn'), day = el('select'), hour = el('select'), text = el('span', '', 'hint'), a = el('label', 'How often'), b = el('label', 'Time on the server');
+    day.append(...options([['off', 'Off'], ['*', 'Every day'], ...[1, 2, 3, 4, 5, 6, 0].map((n) => [n, 'Every ' + DAYS[n]])])); hour.append(...options(Array.from({ length: 24 }, (_, n) => [n, String(n).padStart(2, '0') + ':00'])));
+    day.id = 'w-day-' + kind; hour.id = 'w-hour-' + kind; day.value = !now.on ? 'off' : now.day == null ? '*' : now.day; hour.value = now.on ? now.hour : 3; day.disabled = !can;
+    [a, b].forEach((x, n) => { const f = n ? hour : day; f.setAttribute('aria-label', x.textContent + ', ' + WORK[kind][0].toLowerCase()); x.append(f); });
+    const first = [day.value, hour.value].join(), draw = () => {
+      hour.disabled = !can || day.value === 'off';
+      text.textContent = [day.value, hour.value].join() !== first ? 'Not saved yet' : now.on ? 'Next time: ' + new Date(now.next + 'Z').toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : 'Not planned';
+    };
+    day.addEventListener('change', () => { message('w-plan-ok', ''); draw(); }); hour.addEventListener('change', () => { message('w-plan-ok', ''); draw(); }); draw(); box.append(el('b', WORK[kind][0]), a, b, text); return box;
+  }));
+}
+function drawRuns(list, fresh) {
+  const old = fresh ? [] : [...$('w-rows').children];
+  if (fresh || list.length) fill('w-rows', list, 7, 'Nothing has run yet.', (r) => {
+    const result = el('div'); result.append(r.outcome === 'succeeded' ? pill('Done', 'good') : r.outcome === 'skipped' ? pill('Skipped') : pill('Not done', 'critical')); if (r.error) result.append(el('div', r.error, 'hint'));
+    return [when(r.started), WORK[r.action][0], r.table ? r.schema + '.' + r.table : r.schema ? 'Schema ' + r.schema : 'All tables', result, r.seconds < 60 ? r.seconds.toFixed(r.seconds < 10 ? 1 : 0) + ' s' : span(r.seconds * 1000), r.action !== 'vacuum' || r.outcome !== 'succeeded' ? '' : r.freed ? size(r.freed) : 'Nothing', r.by];
+  });
+  $('w-rows').prepend(...old); if (fresh) delete $('w-rows').dataset.older; else $('w-rows').dataset.older = '1';
+  if (list.length) lastRun = list[list.length - 1].id; $('w-more').hidden = list.length < 50;
+}
+$('w-db').addEventListener('change', () => loadMaintenance(true));
+$('w-schema').addEventListener('change', drawTableChoice); $('w-table').addEventListener('change', drawCost);
+document.querySelectorAll('[name=w-action]').forEach((x) => x.addEventListener('change', drawCost));
+$('w-more').addEventListener('click', async () => { const name = $('w-db').value; try { const list = await api('/api/maintenance/results?database=' + encodeURIComponent(name) + '&before=' + lastRun); if (me && $('w-db').value === name) drawRuns(list, false); } catch (e) { if (me) message('w-rows-err', e.message); } });
+$('w-form').addEventListener('submit', (e) => {
+  e.preventDefault(); message('w-err', ''); if (!upkeep) return; const w = chosenWork(), database = upkeep.database;
+  if (w.action === 'vacuum' && upkeep.measured && !w.list.some((t) => t.texts)) return message('w-err', 'There are no texts to clean up here.');
+  $('w-ask-title').textContent = WORK[w.action][2] + w.title + '?'; $('w-ask-size').textContent = w.size;
+  $('w-ask-text').textContent = w.action === 'vacuum' ? 'Queries go on, but can be slower meanwhile. A table that someone is changing at that moment is skipped. Large tables take a while.' : 'Queries go on, but can be slower meanwhile. Large tables take a while.';
+  $('w-yes').onclick = async () => {
+    $('w-ask').close(); $('w-start').disabled = true;
+    try { await api('/api/maintenance/start', 'POST', { database, action: w.action, table_schema: w.schema, table: w.table }); await loadMaintenance(false); }
+    catch (err) { if (me) { $('w-start').disabled = false; message('w-err', err.status ? err.message : 'The portal service is not answering. Look in a moment whether it has started.'); } }
+  };
+  $('w-ask').showModal();
+});
+$('w-no').addEventListener('click', () => $('w-ask').close());
+$('w-stop').addEventListener('click', async () => { message('w-err', ''); $('w-stop').disabled = true; try { await api('/api/maintenance/stop', 'POST'); } catch (e) { if (me) message('w-err', e.status ? e.message : 'The portal service is not answering.'); } if (me) loadMaintenance(false); });
+form('w-plan', 'w-plan-err', async () => {
+  message('w-plan-ok', ''); const database = $('w-db').value, turn = (kind) => { const day = $('w-day-' + kind).value; return day === 'off' ? null : { day: day === '*' ? null : Number(day), hour: Number($('w-hour-' + kind).value) }; };
+  await api('/api/maintenance/schedule', 'PUT', { database, analyze: turn('analyze'), vacuum: turn('vacuum') });
+  if (me && $('w-db').value === database) { await loadMaintenance(true); message('w-plan-ok', 'Saved.'); }
+});
+// While something runs, look often. Otherwise a scheduled run shows up within a quarter of a minute
+let upkeepTick = 0;
+setInterval(() => { if (me && upkeep && !me.must_change_password && !document.hidden && page() === 'maintenance' && (upkeep.running || ++upkeepTick % 6 === 0)) loadMaintenance(false); }, 2500);
 async function drawAudit(fresh) {
   let list; try { list = await api('/api/audit?search=' + encodeURIComponent($('audit-q').value) + (fresh || !auditLast ? '' : '&before=' + auditLast)); } catch (e) { return message('audit-err', e.message); }
   const made = list.map((r) => {
