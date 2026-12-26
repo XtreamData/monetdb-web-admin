@@ -8,7 +8,7 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | 2. Sign-in and roles | 8 of 8 | `██████████` |
 | 3. Queries and sessions | 6 of 6 | `██████████` |
 | 4. Databases and configuration | 4 of 4 | `██████████` |
-| 5. Storage and table maintenance | 1 of 2 | `█████░░░░░` |
+| 5. Storage and table maintenance | 2 of 2 | `██████████` |
 | 6. Alerts and logs | 0 of 4 | `░░░░░░░░░░` |
 | 7. Version 1.0 | 1 of 4 | `██░░░░░░░░` |
 | 8. Snapshots | 0 of 4 | `░░░░░░░░░░` |
@@ -61,7 +61,7 @@ Manage databases and settings without the command line.
 Know where space goes, and keep tables in good shape.
 
 - [x] Table and column sizes ([#24](https://github.com/XtreamData/monetdb-web-admin/issues/24))
-- [ ] Update statistics and vacuum ([#25](https://github.com/XtreamData/monetdb-web-admin/issues/25))
+- [x] Update statistics and vacuum ([#25](https://github.com/XtreamData/monetdb-web-admin/issues/25))
 
 ## 6. Alerts and logs
 
