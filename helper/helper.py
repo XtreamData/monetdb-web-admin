@@ -22,6 +22,8 @@ import time
 
 import pymonetdb
 
+import server_log
+
 log = logging.getLogger("webadmin.helper")
 
 SOCKET = os.environ.get("WEBADMIN_HELPER_SOCKET", "/run/monetdb-webadmin/helper.sock")
@@ -1006,11 +1008,28 @@ def maintain(action):
     return do
 
 
+def do_server_log(request):
+    """What MonetDB itself wrote. It is only read."""
+    show, source, text, since, before = (request.get(k) for k in ("show", "source", "text", "since", "before"))
+    if show not in server_log.SHOW or not (source is None or isinstance(source, str) and (not source or DATABASE_NAME.fullmatch(source))) \
+            or not isinstance(text, str) or len(text) > 200 or not (before is None or type(before) is int and before >= 0):
+        raise Refused("invalid", "The request is not complete.")
+    try:
+        since = since and dt.datetime.fromisoformat(since)
+    except (TypeError, ValueError):
+        raise Refused("invalid", "The request is not complete.") from None
+    try:
+        return server_log.read(error_log.where(), show, source, text, since, before)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("cannot read MonetDB's server log: %s", e)
+        raise Refused("failed", "MonetDB's server log cannot be read. The log of the helper says why.") from None
+
+
 # Everything the portal can ask for
 ACTIONS = {"status": do_status, "server": do_server, "storage": do_storage, "columns": do_columns, "texts": do_texts,
            "analyze": maintain("analyze"), "vacuum": maintain("vacuum"), "activity": do_activity,
            "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
-           "history": do_history, "history_off": do_history_off,
+           "server_log": do_server_log, "history": do_history, "history_off": do_history_off,
            **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},
            "create": do_create, "delete": do_delete, "settings": do_settings, "change_settings": do_change_settings}
 

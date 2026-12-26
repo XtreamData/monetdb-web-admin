@@ -43,6 +43,10 @@
 | 2026-12-26 | For a chosen table, the page Storage shows every field of `sys.storage` | Decided by the owner |
 | 2026-12-26 | The helper may update the statistics of a table (`sys.analyze`), and clean up its texts (`sys.vacuum`). Admins only, never for `webadmin` or MonetDB's own tables. Viewers see the schedule and the results | Decided by the owner. Neither changes what is in a table |
 | 2026-12-26 | The page Maintenance comes after Storage in the panel. Its results are kept for a year, and schedules are off until an Admin turns them on | Decided by the owner |
+| 2026-12-26 | Alerts are sent by email only, for now. An Admin enters the mail server in Settings | Decided by the owner |
+| 2026-12-26 | The mail password is set on the server with `scripts/mail_password.sh`, together with the mail server it belongs to | Decided by the owner. It never passes through a browser or the database, and the portal cannot be made to send it to another server |
+| 2026-12-26 | Emails never hold the text of a query | It can hold business data, and an email leaves the server |
+| 2026-12-26 | The helper may read the whole MonetDB server log. Admins only, on the page Server Log | Decided by the owner. The log can hold more than errors |
 | 2026-12-26 | Cleaning up skips tables with compressed columns | MonetDB refuses this for one column, but does not check it for a whole table |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |

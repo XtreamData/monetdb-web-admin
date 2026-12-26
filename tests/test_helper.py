@@ -93,7 +93,7 @@ class Helper(unittest.TestCase):
         self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off",
                                           "database_start", "database_stop", "database_lock", "database_release",
                                           "settings", "change_settings", "create",
-                                          "database_kill", "delete", "server", "storage", "columns", "texts", "analyze", "vacuum"})
+                                          "database_kill", "delete", "server", "storage", "columns", "texts", "analyze", "vacuum", "server_log"})
         self.assertEqual(list(h.MONETDB.values()), [["monetdb", "create"], ["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"],
                                                     ["monetdb", "set"], ["monetdb", "inherit"], ["monetdb", "get", "all"], ["monetdb", "kill"],
                                                     ["monetdb", "destroy", "-f"], ["monetdb", "snapshot", "create"], ["monetdb", "snapshot", "list"]])

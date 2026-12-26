@@ -24,6 +24,7 @@ class Alerts:
         self.lock = threading.Lock()
         self.rules, self.open, self.unsaved = {}, {}, []
         self.restored = False
+        self.news = collections.deque(maxlen=500)            # ("start" or "over", alert) for app/mail.py
         self.disk = collections.deque()       # (time, used) for the growth rule
 
     def load(self):
@@ -104,6 +105,7 @@ class Alerts:
                     self.open[key] = {"key": key, "rule_id": rule["rule_id"], "metric": metric, "database": database,
                                       "severity": rule["severity"], "message": message[:2000], "raised_at": c.utcnow(),
                                       "cleared_at": None, "calm": 0, "stored": False}
+                    self.news.append(("start", dict(self.open[key])))
                     log.warning("alert: %s", message)
             for key, alert in list(self.open.items()):
                 if key in wrong or any(key.startswith(u) for u in unknown):
@@ -114,6 +116,7 @@ class Alerts:
                 if off or alert["metric"] == "long_query_minutes" or alert["calm"] >= CALM_CHECKS:
                     alert["cleared_at"] = c.utcnow()
                     self.unsaved.append(self.open.pop(key))
+                    self.news.append(("over", dict(alert)))
                     log.info("over: %s", alert["message"])
 
     def save(self):
@@ -132,7 +135,13 @@ class Alerts:
                 if alert["cleared_at"]:
                     self.unsaved.remove(alert)
 
-    def now(self):
+    def take_news(self):
         with self.lock:
-            found = [{k: x[k] for k in ("metric", "database", "severity", "message", "raised_at")} for x in self.open.values()]
+            news = list(self.news)
+            self.news.clear()
+        return news
+
+    def now(self, keys=False):
+        with self.lock:
+            found = [{k: x[k] for k in ("key",) * keys + ("metric", "database", "severity", "message", "raised_at")} for x in self.open.values()]
         return sorted(found, key=lambda x: (x["severity"] != "critical", x["raised_at"]))

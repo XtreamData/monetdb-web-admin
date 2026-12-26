@@ -2,14 +2,15 @@
 
 A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases: queries, sessions, system resources, storage, backups and settings.
 
-**Status: early development.** People can sign in from any browser on your network and look at the server and its databases. The portal cannot read or change the data in your tables, see [the safety net](docs/architecture.md#the-safety-net). Sending alerts comes next.
+**Status: early development.** People can sign in from any browser on your network and look at the server and its databases. The portal cannot read or change the data in your tables, see [the safety net](docs/architecture.md#the-safety-net). More detailed logging for a limited time comes next.
 
 ![Overview screen with sample data](docs/images/portal-overview.png)
 
 ## What works now
 
 - **Overview:** what needs attention, the state of each database, and CPU, I/O wait, memory and disk over 1 hour, 24 hours or 7 days
-- **Alerts:** long queries, little disk space, a disk that fills up quickly, full memory and crashed databases. An Admin sets the limits
+- **Alerts:** long queries, little disk space, a disk that fills up quickly, full memory and crashed databases. An Admin sets the limits, and can have alerts sent by email
+- **Server Log:** what MonetDB itself writes, with filters, for Admins
 - **Sessions and Queries:** what runs and who is connected. Admins can pause, resume and stop a query
 - **Query History:** ended queries with their session, client and error message, and how many queries, sessions and failures there were over time, all with the same filters. An Admin turns it on and chooses how long to keep it, 90 days by default
 - **Databases:** state, starts, crashes and memory of each database. Admins can start and stop a database, turn maintenance mode on and off, and change its settings, such as the memory limit. They can also create a database, kill one that does not stop, and delete one after a snapshot was made
@@ -66,6 +67,7 @@ sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh testdb
 | Go back to an older version, from 0.3.0 on | `sudo bash /opt/monetdb-web-admin/scripts/deploy.sh 0.11.0`. Return to the newest one with the same command without a number |
 | See all versions | `sudo bash /opt/monetdb-web-admin/scripts/deploy.sh list` |
 | Set a new password for someone who is locked out | `cd /opt/monetdb-web-admin/app && sudo -u webadmin ../venv/bin/python manage.py reset-password NAME`, then `sudo systemctl restart monetdb-webadmin` |
+| Set the password of the mail server | `sudo bash scripts/mail_password.sh` |
 | Read the portal's messages | `sudo journalctl -u monetdb-webadmin -u monetdb-webadmin-helper` |
 
 Names, port and folders are in `/etc/monetdb-webadmin/settings.env`. Run `deploy.sh` after a change.

@@ -143,6 +143,37 @@ class Access(unittest.TestCase):
         with mock.patch.object(server.upkeeping, "now", {"database": "sales"}), mock.patch.object(c, "connect", side_effect=AssertionError("asked the database")):
             self.assertEqual(self.client("vic").get("/api/maintenance/running").json(), {"running": {"database": "sales"}})
 
+    def test_email(self):
+        t, sent = self.client("ada"), []
+        new = {"on": True, "send": "all", "to": [" dba@example.com ", "dba@example.com", "ops@example.com"], "host": " smtp.example.com", "port": 587, "security": "starttls",
+               "sender": "portal@example.com", "user": ""}
+        self.assertEqual(t.get("/api/email").json()["on"], False)
+        r = t.put("/api/email", json=new)
+        self.assertEqual((r.status_code, r.json()["to"], r.json()["host"]), (200, ["dba@example.com", "ops@example.com"], "smtp.example.com"))
+        self.assertIn("on, all alerts to dba@example.com, ops@example.com", self.store.log[-1]["detail"])
+        wrong = ({"to": []}, {"to": ["x"]}, {"to": ["a@example.com\nBcc: b@example.com"]}, {"to": ["a@example.com"] * 21}, {"host": ""}, {"host": "a b"}, {"host": "http://x"},
+                 {"sender": ""}, {"sender": "Portal <a@example.com>"}, {"port": 0}, {"security": "x"}, {"user": "a\nb"}, {"password": "x"})
+        with mock.patch.object(server.mail, "send", lambda s, *_: sent.append(s["to"]) or []):
+            for change in wrong:
+                for call in (t.put, lambda url, json: t.post(url + "/test", json=json)):
+                    self.assertIn(call("/api/email", json={**new, **change}).status_code, (400, 422), change)
+            self.assertEqual(sent, [])
+            self.assertEqual(t.post("/api/email/test", json={**new, "on": False}).json(), {"refused": [], "count": 2})
+        with mock.patch.object(server.mail, "send", side_effect=server.mail.MailError("It does not answer.")):
+            r = t.post("/api/email/test", json=new)
+        self.assertEqual((r.status_code, r.json()["detail"]), (502, "It does not answer."))
+        self.assertEqual(t.put("/api/email", json={**new, "on": False, "to": [], "host": "", "sender": ""}).status_code, 200)      # off can be empty
+
+    def test_server_log(self):
+        t, asked = self.client("ada"), []
+        with mock.patch.object(helper_client, "ask", lambda do, **d: asked.append((do, d)) or {}):
+            self.assertEqual(t.get("/api/server-log?show=errors&source=&text=%20zero%20&before=70").status_code, 200)
+            self.assertEqual(t.get("/api/server-log?period=all").status_code, 200)
+            for wrong in ("show=x", "period=x", "before=-1", "text=" + "x" * 201):
+                self.assertIn(t.get("/api/server-log?" + wrong).status_code, (400, 422), wrong)
+        self.assertEqual([(do, d["show"], d["source"], d["text"], d["before"], d["since"] is None) for do, d in asked],
+                         [("server_log", "errors", "", "zero", 70, False), ("server_log", "useful", None, "", None, True)])
+
     def test_history_filters_and_numbers(self):
         t, asked = self.client("vic"), []
 

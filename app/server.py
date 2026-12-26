@@ -13,7 +13,7 @@ import threading
 from typing import Annotated, Literal
 
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -23,6 +23,7 @@ import auth as a
 import collector as c
 import helper_client
 import history as h
+import mail
 import maintenance
 import storage
 import store
@@ -46,11 +47,14 @@ alerts = al.Alerts(collector)
 upkeeping = maintenance.Maintenance(collector, table_sizes, lambda user, action, outcome, detail, error, address:
                                     auth.note(a.entry(user, action, outcome, detail[:4000], error, address)))
 
+alert_mail = mail.AlertMail(alerts, f"https://{HOSTS[0]}:{PORT}/#alerts")
+
 
 def every_minute():
     try:
         alerts.every_minute()
     finally:
+        alert_mail.every_minute()
         queries.every_minute()
         table_sizes.every_minute()
         upkeeping.every_minute()
@@ -394,6 +398,86 @@ def save_settings(body: Settings, request: Request, me=Depends(admin)):
         address=address(request))))
 
 
+# --- email for alerts (Admin) ----------------------------------------------------------------
+
+class Email(Body):
+    on: bool
+    send: Literal["all", "critical"]
+    to: list[str] = Field(max_length=20)
+    host: str = Field(max_length=253)
+    port: int = Field(ge=1, le=65535)
+    security: Literal["starttls", "tls", "none"]
+    sender: str = Field(max_length=254)
+    user: str = Field(max_length=254)
+
+
+def checked_email(body, needed):
+    """The settings for email, tidied up. needed: whether they must be complete."""
+    new = {**body.model_dump(), "to": list(dict.fromkeys(x.strip() for x in body.to if x.strip())),
+           **{k: getattr(body, k).strip() for k in ("host", "sender", "user")}}
+    for bad in [x for x in new["to"] + [new["sender"]] if x and (len(x) > 254 or not mail.ADDRESS.fullmatch(x))]:
+        raise HTTPException(400, f"This is not an email address: {bad[:100]}")
+    if new["host"] and not mail.HOST.fullmatch(new["host"]):
+        raise HTTPException(400, "This is not the name of a mail server.")
+    if not new["user"].isprintable():
+        raise HTTPException(400, "The user name has characters that cannot be used.")
+    if needed:
+        for key, text in (("to", "Enter at least one address in To."), ("host", "Enter the mail server."), ("sender", "Enter the address in From.")):
+            if not new[key]:
+                raise HTTPException(400, text)
+    if len(json.dumps(new)) > 2000:
+        raise HTTPException(400, "These addresses are too long together. Use fewer, or a mailing list.")
+    return new
+
+
+@app.get("/api/email")
+def email_settings(_=Depends(admin)):
+    try:
+        alert_mail.load()
+    except Exception:
+        log.exception("cannot read the settings for email")
+        raise HTTPException(503, "The settings are not reachable.") from None
+    return alert_mail.show()
+
+
+@app.put("/api/email")
+def change_email(body: Email, request: Request, me=Depends(admin)):
+    new = checked_email(body, body.on)
+    detail = (f"{'on' if new['on'] else 'off'}, {'critical alerts' if new['send'] == 'critical' else 'all alerts'} to {', '.join(new['to']) or 'nobody'}, "
+              f"from {new['sender'] or 'nobody'}, over {new['host'] or 'no mail server'}:{new['port']}, security {new['security']}, user {new['user'] or 'none'}")
+    saved(lambda: alert_mail.save(new, me["user_name"], a.entry(me["user_name"], "change_email", detail=detail[:4000], address=address(request))))
+    return alert_mail.show()
+
+
+@app.post("/api/email/test")
+def test_email(body: Email, request: Request, me=Depends(admin)):
+    new = checked_email(body, True)
+    detail = f"to {', '.join(new['to'])}, over {new['host']}:{new['port']}"[:4000]
+    try:
+        refused = alert_mail.test(new)
+    except mail.MailError as e:
+        auth.note(a.entry(me["user_name"], "send_test_email", "failed", detail, str(e)[:2000], address(request)))
+        raise HTTPException(502, str(e)) from None
+    auth.note(a.entry(me["user_name"], "send_test_email", detail=detail, address=address(request)))
+    return {"refused": refused, "count": len(new["to"]) - len(refused)}
+
+
+# --- MonetDB's server log (Admin) ---------------------------------------------------------------
+
+LOG_PERIODS = {"1h": 1, "24h": 24, "7d": 168, "all": None}
+
+
+@app.get("/api/server-log")
+def server_log(show: Literal["useful", "errors", "starts", "all"] = "useful", source: str | None = Query(None, max_length=255), period: str = "24h",
+               text: str = Query("", max_length=200), before: int | None = Query(None, ge=0), _=Depends(admin)):
+    """source: a database, or empty for the MonetDB service itself."""
+    if period not in LOG_PERIODS:
+        raise HTTPException(400, "Unknown period")
+    hours = LOG_PERIODS[period]
+    since = (c.utcnow() - dt.timedelta(hours=hours)).isoformat() if hours else None
+    return ask_helper("server_log", show=show, source=source, text=text.strip(), since=since, before=before)
+
+
 # --- readings (Viewer and Admin) -----------------------------------------------------------
 
 @app.get("/api/now")
@@ -404,7 +488,7 @@ def now(_=Depends(viewer)):
     with collector.lock:
         waiting = len(collector.waiting)
     return {"server": c.SERVER_NAME, "cores": c.CORES, "dbfarm": c.DBFARM, "at": iso(r["at"]),
-            "host": r["host"], "alerts": [{**x, "raised_at": iso(x["raised_at"])} for x in alerts.now()], "databases": r["databases"], "deleting": dict(DELETING), "maintaining": upkeeping.now, "status_error": collector.status_error,
+            "host": r["host"], "alerts": [{**x, "raised_at": iso(x["raised_at"])} for x in alerts.now()], "databases": r["databases"], "deleting": dict(DELETING), "maintaining": upkeeping.now, "mail_error": alert_mail.problem(), "status_error": collector.status_error,
             "certificate_days": (CERTIFICATE_ENDS - c.utcnow()).days if CERTIFICATE_ENDS else None,
             "store": {"error": collector.store_error, "last": iso(collector.last_stored), "waiting": waiting}}
 

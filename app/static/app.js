@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'storage', 'maintenance', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
+const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'storage', 'maintenance', 'password'], ADMIN_PAGES = ['users', 'audit', 'serverlog', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -177,6 +177,7 @@ function attention(n) {
   if (n.status_error) out.push(['Critical', 'Cannot read the database status: ' + n.status_error]);
   n.alerts.forEach((a) => out.push([a.severity === 'critical' ? 'Critical' : 'Warning', a.message, a]));
   if (n.store.error) out.push(['Critical', 'Readings cannot be stored. ' + n.store.waiting + ' are waiting in memory. ' + n.store.error]);
+  if (n.mail_error) out.push(['Warning', 'Alerts cannot be sent by email. ' + n.mail_error]);
   if (n.certificate_days != null && n.certificate_days < 30) out.push(['Warning', 'The HTTPS certificate ends in ' + n.certificate_days + ' days. Run scripts/deploy.sh on the server to renew it.']);
   const line = ([lv, text, a]) => {
     const r = el('div', undefined, 'row'); r.append(el('b', lv, lv.toLowerCase()), el('span', text + (a ? ' Since ' + when(a.raised_at) + '.' : '')));
@@ -324,8 +325,8 @@ async function refresh() {
 function openPage() {
   const p = page(); document.querySelector('main').scrollTop = 0; $('secret').hidden = true; $('secret').replaceChildren();
   ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; closeNew();
-  ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
-  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'storage') openStorage(); else if (p === 'maintenance') openMaintenance(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
+  ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'e-err', 'e-ok', 'l-err', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
+  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'storage') openStorage(); else if (p === 'maintenance') openMaintenance(); else if (p === 'audit') drawAudit(true); else if (p === 'serverlog') openLog(); else if (p === 'settings') { drawEmail(); drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
   else if (p !== 'password') refresh();
 }
 
@@ -337,7 +338,7 @@ function showSignIn(why) {
   showPassword(false);
   closeNew(); me = null; nowData = null; upkeep = null; going = null; beginning = needFresh = loadingRuns = false; ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
-  ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret', 't-db', 't-tiles', 't-y', 't-days', 't-x', 't-rows', 't-cols', 'w-db', 'w-schema', 'w-table', 'w-turns', 'w-rows'].forEach((id) => $(id).replaceChildren());
+  ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret', 't-db', 't-tiles', 't-y', 't-days', 't-x', 't-rows', 't-cols', 'w-db', 'w-schema', 'w-table', 'w-turns', 'w-rows', 'l-from', 'l-rows', 'l-file', 'l-hidden', 'e-pass', 'e-last'].forEach((id) => $(id).replaceChildren()); $('e-form').reset(); $('l-form').reset(); $('l-more').hidden = true; logBefore = null;
 }
 function start(user) {
   me = user; $('signin').hidden = true; $('shell').hidden = false; $('si-pass').value = '';
@@ -516,7 +517,7 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', update_statistics: 'Update statistics', clean_up_texts: 'Clean up texts', stop_table_maintenance: 'Stop table maintenance', change_maintenance_schedule: 'Maintenance schedule', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', update_statistics: 'Update statistics', clean_up_texts: 'Clean up texts', stop_table_maintenance: 'Stop table maintenance', change_maintenance_schedule: 'Maintenance schedule', change_email: 'Email for alerts', send_test_email: 'Send test email', refused: 'Refused' };
 let auditLast = null;
 // --- Storage. Sizes come from the last nightly measurement, columns from the database itself
 let stored = null, storageAsk = 0, columnAsk = 0, chosenTable = null;
@@ -743,6 +744,71 @@ async function drawAudit(fresh) {
 }
 form('audit-form', 'audit-err', () => drawAudit(true));
 $('audit-more').addEventListener('click', () => drawAudit(false));
+
+// --- MonetDB's server log
+const KINDS = { error: ['Error', 'critical'], start: ['Start or stop', 'blue'], other: ['Information', ''], routine: ['Routine', ''] };
+let logBefore = null, logAsk = 0, routineLeft = 0;
+async function openLog() {
+  if (!nowData) await refresh(); if (!me || !nowData) return;
+  const pick = $('l-from'), was = pick.value, names = (nowData.databases || []).map((d) => d.name);
+  // A database can have any name, so the choices have their own values in front of it
+  pick.replaceChildren(...options([['*', 'All'], ['s', 'MonetDB service'], ...names.map((n) => ['d' + n, n])])); if ([...pick.options].some((o) => o.value === was)) pick.value = was;
+  await drawLog(true);
+}
+async function drawLog(fresh) {
+  const turn = ++logAsk, from = $('l-from').value || '*', q = new URLSearchParams({ show: $('l-show').value, period: $('l-period').value, text: $('l-text').value });
+  if (from !== '*') q.set('source', from.slice(1)); if (!fresh && logBefore != null) q.set('before', logBefore);
+  $('l-more').disabled = $('l-again').disabled = true; let d;
+  try { d = await api('/api/server-log?' + q); } catch (e) { if (me && turn === logAsk) message('l-err', e.status ? e.message : 'The portal service is not answering.'); return; }
+  finally { if (turn === logAsk) $('l-more').disabled = $('l-again').disabled = false; }
+  if (!me || turn !== logAsk) return; message('l-err', '');
+  const old = fresh ? [] : [...$('l-rows').children], seconds = (t) => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  if (fresh) routineLeft = 0; routineLeft += d.routine;
+  if (fresh || d.entries.length) fill('l-rows', d.entries, 4, d.before == null ? 'No lines found.' : 'Nothing found back to ' + when(d.searched_to) + '. Show older to look further.', (x) => {
+    const box = el('div', x.text), more = [];
+    if (x.count > 1) more.push(x.count.toLocaleString() + ' times since ' + seconds(x.since));
+    if (x.connection) more.push('Connection ' + x.connection.replace(/^client/, '')); else if (x.connections > 1) more.push((x.connections < 100 ? x.connections : '100 or more') + ' connections');
+    if (x.started) more.push('With other lines about this start or stop');
+    const lines = el('details'); lines.append(el('summary', more.join('. ') || 'Original line'), el('pre', x.lines.join('\n'))); box.append(lines);
+    return [seconds(x.at), pill(...KINDS[x.kind]), x.source || 'MonetDB service', box];
+  });
+  if (old.length) $('l-rows').prepend(...old);
+  logBefore = d.before; $('l-more').hidden = d.before == null;
+  $('l-hidden').textContent = 'Newest first.' + (routineLeft ? ' ' + routineLeft.toLocaleString() + (routineLeft === 1 ? ' routine line is' : ' routine lines are') + ' left out, such as the portal reading the state.' : '');
+  $('l-file').replaceChildren(d.path, el('br'), size(d.size) + (d.first ? ', since ' + when(d.first) : ''));
+}
+['l-show', 'l-from', 'l-period'].forEach((id) => $(id).addEventListener('change', () => drawLog(true)));
+let typing = 0; $('l-text').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { if (me) drawLog(true); }, 400); });
+$('l-form').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(typing); drawLog(true); });
+$('l-again').addEventListener('click', () => drawLog(true)); $('l-more').addEventListener('click', () => drawLog(false));
+
+// --- Email for alerts
+const SAFE = 'Emails and the password are encrypted on their way to the mail server.';
+const securityText = () => { $('e-security-text').textContent = $('e-security').value === 'none' ? 'Not safe: others on the network can read the emails and the password.' : SAFE; };
+function showEmail(d) {
+  $('e-on').checked = d.on; $('e-on-text').textContent = d.on ? 'On' : 'Off'; $('e-send').value = d.send; $('e-to').value = d.to.join(', ');
+  $('e-host').value = d.host; $('e-port').value = d.port; $('e-security').value = d.security; $('e-from').value = d.sender; $('e-user').value = d.user; securityText(); showEmailState(d);
+}
+function showEmailState(d) {
+  const same = d.password_for === d.host.toLowerCase();
+  $('e-pass').replaceChildren(!d.password_for ? pill('Not set', d.user ? 'warning' : '') : pill('Set for ' + d.password_for, same || !d.host ? 'good' : 'warning'));
+  const l = d.last; $('e-last').className = 'hint' + (l && l.error ? ' why' : '');
+  $('e-last').textContent = (!l ? 'No alert has been sent by email yet.' : l.error ? 'Last email: not sent, ' + when(l.at) + '. ' + l.error : 'Last email: ' + when(l.at) + ', to ' + l.count + (l.count === 1 ? ' address' : ' addresses') + '. The mail server accepted it.' + (l.refused.length ? ' It refused ' + l.refused.join(', ') + '.' : '')) + (d.waiting ? ' Waiting to be sent: ' + d.waiting + '. The portal keeps trying for a day.' : '');
+}
+async function drawEmail() { try { const d = await api('/api/email'); if (me) showEmail(d); } catch (e) { if (me) message('e-err', e.message); } }
+const emailBody = () => ({ on: $('e-on').checked, send: $('e-send').value, to: $('e-to').value.split(/[,;\s]+/).filter(Boolean), host: $('e-host').value, port: Number($('e-port').value), security: $('e-security').value, sender: $('e-from').value, user: $('e-user').value });
+$('e-on').addEventListener('change', () => { $('e-on-text').textContent = $('e-on').checked ? 'On' : 'Off'; message('e-ok', 'Not saved yet.'); });
+$('e-security').addEventListener('change', () => { securityText(); const p = $('e-port'), usual = { starttls: '587', tls: '465', none: '25' }; if (Object.values(usual).includes(p.value)) p.value = usual[$('e-security').value]; });
+form('e-form', 'e-err', async () => { message('e-ok', ''); showEmail(await api('/api/email', 'PUT', emailBody())); message('e-ok', 'Saved.'); });
+$('e-test').addEventListener('click', async () => {
+  const b = $('e-test'); if (!$('e-form').reportValidity()) return; b.disabled = true; b.textContent = 'Sending…'; message('e-err', ''); message('e-ok', '');
+  try {
+    const d = await api('/api/email/test', 'POST', emailBody());
+    if (me) message('e-ok', 'The mail server accepted the test email for ' + d.count + (d.count === 1 ? ' address.' : ' addresses.') + (d.refused.length ? ' It refused ' + d.refused.join(', ') + '.' : '') + ' Look in the inbox, or in the spam folder.');
+  } catch (e) { if (me) message('e-err', e.status ? e.message : 'The portal service is not answering.'); }
+  b.disabled = false; b.textContent = 'Send Test Email';
+  if (me) try { showEmailState(await api('/api/email')); } catch { /* the state stays as it was */ }
+});
 
 let days = null, asking = 0;
 async function drawSettings() {

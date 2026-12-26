@@ -68,6 +68,12 @@ if missing:
     sys.exit(f"The helper cannot read these settings of the server: {missing}\n  {server}")
 print("The helper reads the settings of a database and of the server.")
 
+# The server log: it can be read
+found = h.answer(json.dumps({"do": "server_log", "show": "all", "source": None, "text": "", "since": None, "before": None}))
+if not found["ok"] or found["size"] and not found["entries"]:
+    sys.exit(f"The helper cannot read MonetDB's server log: {str(found)[:1000]}")
+print(f"The helper reads MonetDB's server log: {found['size'] / 1024 ** 2:.1f} MB.")
+
 # Sizes: every table is there, also with its columns
 tables = h.answer(json.dumps({"do": "storage", "database": DATABASE}))
 if not tables["ok"] or not all(len(t) == 7 and all(isinstance(n, int) and n >= 0 for n in t[2:]) for t in tables["tables"]) or any(t[0] == "sys" for t in tables["tables"]):

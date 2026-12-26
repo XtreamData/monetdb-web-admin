@@ -68,7 +68,24 @@ What it does not cover:
 
 - Five rules are checked once a minute: a long query, little free disk space, a disk that fills up quickly, full memory and a crashed database.
 - An alert is raised once and ends by itself. It stays open if the portal cannot check it, and goes on after a restart.
-- Alerts are shown in the portal only. Sending them comes later.
+
+### Email
+
+- An Admin enters the mail server, the addresses and what to send in Settings. **Send Test Email** uses what is on the screen, also before it is saved.
+- One email when an alert starts and one when it is over. Everything new in the same minute goes in one email. An alert that is over before its email could be sent is left out.
+- **The password** is in `/etc/monetdb-webadmin/mail`, which only the account `webadmin` can read. `scripts/mail_password.sh` writes it, together with the name of the mail server. The portal gives the password to that server only, so nobody can get it by entering another server in Settings.
+- STARTTLS and TLS check the certificate of the mail server.
+- **If sending fails,** the portal tries again after 1, 2, 4 minutes and so on, up to an hour, and Overview shows the problem. After a day it gives up. What waits is only in memory, so a restart of the portal loses it.
+- Sending runs beside the readings, so a slow mail server does not hold them up.
+- If the server itself is down, the portal is down too and cannot send anything. For that you need a check from another machine.
+
+## Server log
+
+- The helper reads the file backwards, from the newest line, and gives at most about 100 entries at a time. It keeps nothing and never writes.
+- Lines that belong together are one entry: MonetDB writes most errors twice, and a starting database writes a dozen lines. The same message within 10 minutes is counted. The original lines are under each entry, at most 12 of them.
+- **Routine lines** are left out unless an Admin asks for everything. The portal itself causes most of them, by reading the state every 15 seconds.
+- A line with a word such as "password" is cut off at its first quoted value. This cannot recognise every secret.
+- Only the current file is read, not older ones that `logrotate` has put away.
 - They never act by themselves. An Admin decides whether to stop a query.
 - MonetDB's memory limit does not cover temporary files. One heavy query can write tens of GB to the data disk, which is why the rule for fast growth exists.
 
