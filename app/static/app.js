@@ -328,7 +328,12 @@ function openPage() {
   else if (p !== 'password') refresh();
 }
 
+// The password can be read while typing. It is hidden again before it is sent, so that browsers treat it as a password
+function showPassword(on) { $('si-pass').type = on ? 'text' : 'password'; $('si-show').textContent = on ? 'Hide' : 'Show'; $('si-show').setAttribute('aria-label', (on ? 'Hide' : 'Show') + ' password'); }
+$('si-show').addEventListener('click', () => { showPassword($('si-pass').type === 'password'); $('si-pass').focus(); });
+$('signin-form').addEventListener('submit', () => showPassword(false), true);
 function showSignIn(why) {
+  showPassword(false);
   closeNew(); me = null; nowData = null; ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
   ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());

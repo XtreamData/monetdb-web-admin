@@ -49,11 +49,14 @@ input,select{font:inherit;height:36px;padding:0 10px;border:1px solid #7A84A3;bo
 input:focus-visible,select:focus-visible{outline:3px solid #7FB2FF;outline-offset:1px}
 .form{display:flex;flex-direction:column;gap:14px;max-width:380px}.inline{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}.inline label{flex:1 1 180px}
 .err{color:#A3283F;margin:0}.ok{color:#006455;margin:0}.hint{color:#535B78;font-size:13px;margin:0}
-.signin{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;background:#000026}
-.signin img{display:block;width:240px;height:99px}.signin h1{margin:10px 0 28px;font:400 24px/1.45 Verdana,sans-serif;letter-spacing:0;color:#B3BCE0}
-.signin form{border:1px solid #fff;border-radius:10px;padding:32px;width:100%;max-width:380px;gap:18px;color:#fff}.signin label{gap:6px;font-weight:500}
-.signin input{height:42px;padding:0 12px;background:#070A3E;border-color:#8C96D6;color:#fff}.signin input:-webkit-autofill{-webkit-text-fill-color:#fff;caret-color:#fff;box-shadow:inset 0 0 0 50px #070A3E}
-.signin .btn.main{min-height:44px;margin-top:4px;font-weight:600}.signin .err{color:#FFB3C0}.signin .version{margin-top:22px;font-size:12px;color:#B3BCE0}
+.signin{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;background:#000026 radial-gradient(circle,#23286A 1px,transparent 1.4px) 0 0/20px 20px}
+.signin form{width:100%;max-width:400px;padding:30px 32px 32px;gap:20px;background:#070A3A;border:1px solid #262C6B;border-radius:14px;box-shadow:0 16px 48px rgba(0,0,0,.45);color:#fff}
+.lockup{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px}.lockup img{display:block;width:146px;height:60px}.lockup h1{margin:0 0 -1px;padding-left:14px;border-left:1px solid #4A528F;font:400 20px/28px Verdana,sans-serif;letter-spacing:0;white-space:nowrap;color:#D5DBF2}
+.signin form p.sub{margin:-6px 0 0;font-size:13px;color:#B3BCE0}.signin label{gap:6px;color:#D5DBF2}
+.signin input{height:40px;padding:0 12px;background:#03052B;border-color:#5C66AE;border-radius:8px;color:#fff}.signin input:-webkit-autofill{-webkit-text-fill-color:#fff;caret-color:#fff;box-shadow:inset 0 0 0 50px #03052B}
+.pass{display:grid;gap:6px}.pass div{position:relative}.pass input{padding-right:64px}.pass button{position:absolute;right:4px;top:4px;height:32px;padding:0 10px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;color:#B3BCE0;cursor:pointer}.pass button:hover{color:#fff}
+@media (max-width:440px){.signin form{padding:24px 20px}.lockup{flex-wrap:nowrap;gap:10px}.lockup img{width:107px;height:44px}.lockup h1{padding-left:10px;font-size:15px;line-height:22px}}
+.signin .btn.main{min-height:42px;margin-top:2px;border-radius:8px;font-weight:600}.signin .err{color:#FFB3C0}.signin .version{margin-top:26px;font-size:12px;color:#97A1CF}
 .secret{background:#E3EDFF;border-radius:8px;padding:14px 16px;margin-bottom:18px}.secret code{font-size:16px;user-select:all}
 td .btn{min-height:32px;padding:0 10px}td .acts{display:flex;flex-wrap:wrap;gap:6px}td select{width:110px;height:32px}
 details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere}pre{margin:8px 0 0;padding:10px;background:#F3F5FB;border-radius:6px;font:12px/1.5 "IBM Plex Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -65,11 +68,11 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 </head>
 <body>
 <div class="signin" id="signin" hidden>
-<img src="/logo.svg" alt="MonetDB" width="240" height="99">
-<h1>WEB ADMIN</h1>
 <form class="form" id="signin-form">
+<div class="lockup"><img src="/logo.svg" alt="MonetDB" width="146" height="60"><h1>WEB ADMIN</h1></div>
+<p class="sub">Monitor and manage your MonetDB databases.</p>
 <label>User name<input id="si-name" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
-<label>Password<input id="si-pass" type="password" autocomplete="current-password" required></label>
+<div class="pass"><label for="si-pass">Password</label><div><input id="si-pass" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required><button id="si-show" type="button" aria-label="Show password">Show</button></div></div>
 <p class="err" id="si-err" role="alert" hidden></p>
 <button class="btn main">Sign in</button>
 </form>
