@@ -9,7 +9,7 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | 3. Queries and sessions | 6 of 6 | `██████████` |
 | 4. Databases and configuration | 4 of 4 | `██████████` |
 | 5. Storage and table maintenance | 2 of 2 | `██████████` |
-| 6. Alerts and logs | 0 of 4 | `░░░░░░░░░░` |
+| 6. Alerts and logs | 2 of 4 | `█████░░░░░` |
 | 7. Version 1.0 | 1 of 4 | `██░░░░░░░░` |
 | 8. Snapshots | 0 of 4 | `░░░░░░░░░░` |
 
@@ -68,8 +68,8 @@ Know where space goes, and keep tables in good shape.
 Hear about problems early and find the cause.
 
 - [ ] Alert rules ([#29](https://github.com/XtreamData/monetdb-web-admin/issues/29))
-- [ ] Send alerts ([#30](https://github.com/XtreamData/monetdb-web-admin/issues/30))
-- [ ] Server log ([#31](https://github.com/XtreamData/monetdb-web-admin/issues/31))
+- [x] Send alerts ([#30](https://github.com/XtreamData/monetdb-web-admin/issues/30))
+- [x] Server log ([#31](https://github.com/XtreamData/monetdb-web-admin/issues/31))
 - [ ] Trace levels ([#32](https://github.com/XtreamData/monetdb-web-admin/issues/32))
 
 ## 7. Version 1.0
