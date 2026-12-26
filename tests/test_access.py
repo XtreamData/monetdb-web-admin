@@ -195,6 +195,19 @@ class Access(unittest.TestCase):
                          {("started", "sales", None), ("started", "old", None), ("failed", "old", "Nothing was deleted. The disk is full."),
                           ("succeeded", "sales: snapshot of Fri 2026-01-02 10:00:00, 1.5 MiB. Settings: nclients=20", None)})
 
+    def test_storage(self):
+        asked = []
+        sizes = mock.Mock(show=lambda name: {"database": name}, measure_now=lambda name: asked.append(name))
+        with mock.patch.object(server, "table_sizes", sizes), mock.patch.object(server.helper_client, "ask", lambda do, wait=0, **d: {"columns": [d]}):
+            self.assertEqual(self.client("vic").get("/api/storage?database=sales").json(), {"database": "sales"})
+            self.assertEqual(self.client("vic").get("/api/storage/columns?database=sales&schema=shop&table=a%26b").json(),
+                             {"columns": [{"database": "sales", "schema": "shop", "table": "a&b"}]})
+            for who, code in ((None, 401), ("vic", 403), ("ada", 204)):
+                self.assertEqual(self.client(who).post("/api/storage/measure", json={"database": "sales"}).status_code, code)
+            self.assertEqual(asked, ["sales"])
+            sizes.measure_now = mock.Mock(side_effect=server.helper_client.HelperError("stopped", "This database is not running."))
+            self.assertEqual(self.client("ada").post("/api/storage/measure", json={"database": "sales"}).status_code, 409)
+
     def test_settings_of_the_server(self):
         t = self.client("ada")
         with mock.patch.object(server.helper_client, "ask", lambda do, **_: {"passphrase": False, "settings": {}}):

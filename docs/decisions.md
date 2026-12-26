@@ -38,6 +38,8 @@
 | 2026-12-26 | The sign-in page and the left panel are `#000026`, darker than the logo's `#000044` | Decided by the owner. On a large area the logo's colour looks brighter than in the logo |
 | 2026-12-26 | The sign-in page has the logo and the form in one panel, on a background of small dots, and a button to show the password | Decided by the owner |
 | 2026-12-26 | The left panel stays in place and is 226 pixels wide. Only the content scrolls, except on a phone | Decided by the owner |
+| 2026-12-26 | The helper may read the names, types, row counts and sizes of tables and columns. Viewers see them too. Only an Admin can start a measurement | Decided by the owner. Viewers already see the same names in queries |
+| 2026-12-26 | Sizes of tables are measured once a day and kept for a year. The page Storage comes after Databases in the panel | Decided by the owner |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 

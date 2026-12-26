@@ -68,6 +68,17 @@ if missing:
     sys.exit(f"The helper cannot read these settings of the server: {missing}\n  {server}")
 print("The helper reads the settings of a database and of the server.")
 
+# Sizes: every table is there, also with its columns
+tables = h.answer(json.dumps({"do": "storage", "database": DATABASE}))
+if not tables["ok"] or not all(len(t) == 6 and all(isinstance(n, int) and n >= 0 for n in t[2:]) for t in tables["tables"]) or any(t[0] == "sys" for t in tables["tables"]):
+    sys.exit(f"The helper cannot measure the tables of testdb: {str(tables)[:1000]}")
+if tables["tables"]:
+    schema, table = max(tables["tables"], key=lambda t: sum(t[3:]))[:2]
+    columns = h.answer(json.dumps({"do": "columns", "database": DATABASE, "schema": schema, "table": table}))
+    if not columns["ok"] or not [c for c in columns["columns"] if c["type"] != "key"]:
+        sys.exit(f"The helper cannot measure the columns of {schema}.{table}: {str(columns)[:1000]}")
+print(f"The helper measures tables: {len(tables['tables'])} in testdb.")
+
 other = db._connect(DATABASE)
 other.cursor().execute("SET optimizer = 'default_pipe'")        # so that the queries of this test are logged
 h.LOGIN = "nobody"                            # otherwise the helper leaves out its own queries

@@ -14,6 +14,7 @@ import collector as c  # noqa: E402
 import store  # noqa: E402
 
 NAME = "zz-live-test"
+NOWHERE = -12345                             # the number of a database that cannot exist
 
 
 def clean():
@@ -24,6 +25,8 @@ def clean():
         cur.execute("DELETE FROM webadmin.query_log_rules WHERE database_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.query_history WHERE query_owner = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.alerts WHERE alert_key = %s", (NAME,))
+        for table in ("table_sizes", "size_measurements"):
+            cur.execute(f"DELETE FROM webadmin.{table} WHERE database_id = %s", (NOWHERE,))
         cur.execute("DELETE FROM webadmin.monitored_databases WHERE database_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.servers WHERE server_name = %s", (NAME,))
 
@@ -89,6 +92,17 @@ try:
     assert store.query_history_older_than(dt.datetime(2002, 1, 1)) == 1
     assert store.remove_queries_older_than(dt.datetime(2002, 1, 1)) == 1
     assert len(store.find_queries(database=NAME)) == 2
+
+    day, then = dt.date(2026, 5, 2), dt.date(2026, 5, 1)
+    never = dt.date(1990, 1, 1)
+    store.save_sizes(NOWHERE, then, now, [(NOWHERE, then, "s", odd, 5, 100, 10, 1)], never)
+    store.save_sizes(NOWHERE, day, now, [(NOWHERE, day, "s", "first try", 1, 1, 1, 1)], never)
+    store.save_sizes(NOWHERE, day, now, [(NOWHERE, day, "s", odd, 6, 200, 20, 2), (NOWHERE, day, "t", "x", 1, 3, 0, 0)], never)
+    assert store.last_measurements()[NOWHERE] == day and store.measured_days(NOWHERE, 5) == [(day, now), (then, now)]
+    assert sorted(store.sizes(NOWHERE, day)) == [("s", odd, 6, 200, 20, 2), ("t", "x", 1, 3, 0, 0)], store.sizes(NOWHERE, day)
+    assert sorted(store.sizes_per_day(NOWHERE, then)) == [(then, "s", 111), (day, "s", 222), (day, "t", 3)], store.sizes_per_day(NOWHERE, then)
+    store.save_sizes(NOWHERE, dt.date(2026, 5, 3), now, [], never)              # a database without tables
+    assert store.measured_days(NOWHERE, 1) == [(dt.date(2026, 5, 3), now)] and store.sizes(NOWHERE, dt.date(2026, 5, 3)) == []
 
     rules = store.alert_rules()
     assert set(rules) == {"long_query_minutes", "disk_free_pct", "disk_growth_gb", "memory_used_pct", "database_crashed"}, rules

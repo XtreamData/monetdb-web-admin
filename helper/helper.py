@@ -44,6 +44,14 @@ WAIT_SECONDS = 1                              # for an error message to appear i
 LONGEST_MESSAGE = 1000
 MOST_READY = 50000                            # ended queries waiting for the portal, per database
 
+# MonetDB lists the storage of keys as if they were columns. Those are counted as indexes
+_VALUES = "CASE WHEN c.id IS NULL THEN 0 ELSE coalesce(st.columnsize, 0) END"
+_TEXTS = "CASE WHEN c.id IS NULL THEN 0 ELSE coalesce(st.heapsize, 0) END"
+_INDEXES = ('coalesce(st.hashes, 0) + coalesce(st."imprints", 0) + coalesce(st.orderidx, 0)'
+            " + CASE WHEN c.id IS NULL THEN coalesce(st.columnsize, 0) + coalesce(st.heapsize, 0) ELSE 0 END")
+_NAMES = (' JOIN sys.schemas AS s ON s.name = st."schema" JOIN sys.tables AS t ON t.schema_id = s.id AND t.name = st."table"'
+          ' LEFT JOIN sys.columns AS c ON c.table_id = t.id AND c.name = st."column"')
+
 # Every statement the helper can run. tests/test_helper.py checks that this list does not grow unnoticed.
 SQL = {
     "role": "SET ROLE sysadmin",
@@ -65,6 +73,11 @@ SQL = {
     "log_empty": "CALL sys.querylog_empty()",
     "log_texts": "SELECT id, owner, defined, query, pipe, optimize FROM sys.querylog_catalog",
     "log_calls": "SELECT id, \"start\", \"stop\", tuples, run, ship, cpu, io FROM sys.querylog_calls",
+    # Names, row counts and sizes of tables that are not MonetDB's own, and of the columns of one table. No table data
+    "sizes": f'SELECT st."schema", st."table", max(st."count"), sum({_VALUES}), sum({_TEXTS}), sum({_INDEXES})'
+             f' FROM sys."storage" AS st{_NAMES} GROUP BY st."schema", st."table"',
+    "columns": f'SELECT st."column", st."type", c.type_digits, c.type_scale, {_VALUES}, {_TEXTS}, {_INDEXES}'
+               f' FROM sys."storage"(%s, %s) AS st{_NAMES} WHERE t."system" = FALSE',
     # Only for a new database, signed in as its administrator. Passwords go in as a hash, so they are in no list or log
     "first_password": "ALTER USER SET ENCRYPTED PASSWORD %s USING OLD PASSWORD %s",
     "add_login": 'CREATE USER "webadmin_helper" WITH ENCRYPTED PASSWORD %s NAME \'Web Admin helper\' SCHEMA "sys"',
@@ -567,6 +580,48 @@ def do_server(_):
             "settings": {key: None if found.get(key) in (None, "<unset>") else found[key] for key in SERVER_SETTINGS}}
 
 
+def ask_once(name, key, *args):
+    """Over a connection of its own, so that a slow answer does not keep the others waiting."""
+    with databases.lock(name):
+        databases.check(name)
+        conn = databases._connect(name)
+    try:
+        conn.settimeout(180)
+        cur = conn.cursor()
+        cur.arraysize = 10000
+        cur.execute(SQL[key], args or None)
+        return cur.fetchall()
+    except (pymonetdb.Error, OSError) as e:
+        log.warning("%s: %s: %s", name, key, e)
+        raise Refused("failed", "MonetDB did not accept this: " + str(e).strip()[:300]) from None
+    finally:
+        try:
+            conn.close()
+        except Exception:                     # it was broken already
+            pass
+
+
+def do_storage(request):
+    """[schema, table, rows, bytes of values, of texts, of indexes] of every table."""
+    return {"tables": [[schema, table, *(int(n or 0) for n in numbers)] for schema, table, *numbers in ask_once(request.get("database"), "sizes")]}
+
+
+def column_type(kind, digits, scale):
+    if kind == "decimal":
+        return f"decimal({digits},{scale})"
+    return f"{kind}({digits})" if kind in ("varchar", "char", "blob") and digits else kind
+
+
+def do_columns(request):
+    schema, table = request.get("schema"), request.get("table")
+    if not all(isinstance(x, str) and 0 < len(x) <= 1024 for x in (schema, table)):
+        raise Refused("invalid", "The request is not complete.")
+    rows = ask_once(request.get("database"), "columns", schema, table)
+    # Without digits it is not a column but a key
+    return {"columns": [{"name": name, "type": "key" if digits is None else column_type(kind, digits, scale), "values": int(v), "texts": int(t), "indexes": int(i)}
+                        for name, kind, digits, scale, v, t, i in rows]}
+
+
 def do_activity(request):
     name = request.get("database")
     databases.check(name)
@@ -889,7 +944,7 @@ def do_history_off(request):
 
 
 # Everything the portal can ask for
-ACTIONS = {"status": do_status, "server": do_server, "activity": do_activity,
+ACTIONS = {"status": do_status, "server": do_server, "storage": do_storage, "columns": do_columns, "activity": do_activity,
            "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
            "history": do_history, "history_off": do_history_off,
            **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},

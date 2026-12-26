@@ -23,6 +23,7 @@ import auth as a
 import collector as c
 import helper_client
 import history as h
+import storage
 import store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -39,6 +40,7 @@ USER_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,49}")
 collector = c.Collector()
 auth = a.Auth()
 queries = h.QueryHistory(collector)
+table_sizes = storage.TableSizes(collector)
 alerts = al.Alerts(collector)
 
 
@@ -47,6 +49,7 @@ def every_minute():
         alerts.every_minute()
     finally:
         queries.every_minute()
+        table_sizes.every_minute()
 
 
 collector.after_flush = every_minute
@@ -481,6 +484,31 @@ DATABASE_ACTIONS = {"kill": "kill_database", "start": "start_database", "stop": 
 
 class DatabaseAction(Body):
     database: str = Field(max_length=255)
+
+
+@app.get("/api/storage")
+def show_storage(database: str, _=Depends(viewer)):
+    try:
+        return table_sizes.show(database)
+    except Exception as e:
+        log.warning("cannot read the sizes of tables: %s", e)
+        raise HTTPException(503, "The sizes of tables cannot be read now.") from None
+
+
+@app.get("/api/storage/columns")
+def show_columns(database: str, schema: str, table: str, _=Depends(viewer)):
+    return ask_helper("columns", wait=200, database=database, schema=schema, table=table)
+
+
+@app.post("/api/storage/measure", status_code=204)
+def measure_storage(body: DatabaseAction, _=Depends(admin)):
+    try:
+        table_sizes.measure_now(body.database)
+    except helper_client.HelperError as e:
+        raise HTTPException(HELPER_STATUS.get(e.code, 503), str(e)) from None
+    except Exception as e:
+        log.warning("cannot store the sizes of tables: %s", e)
+        raise HTTPException(503, "The sizes cannot be stored now.") from None
 
 
 class NewDatabase(Body):

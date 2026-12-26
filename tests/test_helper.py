@@ -93,7 +93,7 @@ class Helper(unittest.TestCase):
         self.assertEqual(set(h.ACTIONS), {"status", "activity", "pause", "resume", "stop", "history", "history_off",
                                           "database_start", "database_stop", "database_lock", "database_release",
                                           "settings", "change_settings", "create",
-                                          "database_kill", "delete", "server"})
+                                          "database_kill", "delete", "server", "storage", "columns"})
         self.assertEqual(list(h.MONETDB.values()), [["monetdb", "create"], ["monetdb", "start"], ["monetdb", "stop"], ["monetdb", "lock"], ["monetdb", "release"],
                                                     ["monetdb", "set"], ["monetdb", "inherit"], ["monetdb", "get", "all"], ["monetdb", "kill"],
                                                     ["monetdb", "destroy", "-f"], ["monetdb", "snapshot", "create"], ["monetdb", "snapshot", "list"]])
@@ -102,7 +102,7 @@ class Helper(unittest.TestCase):
         self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items()},
                          {"role": "SET", "plan": "SET", "recent": "SELECT", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
                           "log_on": "CALL", "log_off": "CALL", "log_empty": "CALL", "log_texts": "SELECT", "log_calls": "SELECT",
-                          "first_password": "ALTER", "add_login": "CREATE", "add_rights": "GRANT"})
+                          "sizes": "SELECT", "columns": "SELECT", "first_password": "ALTER", "add_login": "CREATE", "add_rights": "GRANT"})
         self.assertEqual([h.SQL[k] for k in ("first_password", "add_login", "add_rights")],
                          ["ALTER USER SET ENCRYPTED PASSWORD %s USING OLD PASSWORD %s",
                           'CREATE USER "webadmin_helper" WITH ENCRYPTED PASSWORD %s NAME \'Web Admin helper\' SCHEMA "sys"',
@@ -113,7 +113,7 @@ class Helper(unittest.TestCase):
         self.assertEqual([h.SQL["role"], h.SQL["plan"]], ["SET ROLE sysadmin", "SET optimizer = 'minimal_pipe'"])
         self.assertEqual([h.SQL[k] for k in ("log_on", "log_off", "log_empty")],
                          ["CALL sys.querylog_enable(%s)", "CALL sys.querylog_disable()", "CALL sys.querylog_empty()"])
-        self.assertEqual({v.split(" FROM ")[1] for v in h.SQL.values() if v.startswith("SELECT")},
+        self.assertEqual({v.split(" FROM ")[1] for k, v in h.SQL.items() if v.startswith("SELECT") and k not in ("sizes", "columns")},
                          {"sys.queue('ALL') AS q LEFT JOIN sys.sessions AS s ON q.sessionid = s.sessionid AND q.username = s.username",
                           "sys.queue('ALL')", "sys.sessions", "sys.querylog_catalog", "sys.querylog_calls"})
         self.assertEqual(h.STATUS_COMMAND, ["monetdb", "status", "-l"])
@@ -121,7 +121,7 @@ class Helper(unittest.TestCase):
     def test_statements_are_run_only_from_the_list(self):
         with open(os.path.join(ROOT, "helper", "helper.py")) as f:
             code = f.read()
-        self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ["SQL[key]", "SQL[key]", 'SQL["first_password"]', 'SQL["add_login"]', 'SQL["add_rights"]'])
+        self.assertEqual(re.findall(r"\.execute\(([^,)]*)", code), ["SQL[key]", "SQL[key]", "SQL[key]", 'SQL["first_password"]', 'SQL["add_login"]', 'SQL["add_rights"]'])
         self.assertEqual(re.findall(r"subprocess\.\w+\((\w+)", code), ["LOG_COMMAND", "STATUS_COMMAND", "SERVER_COMMAND"])
         self.assertEqual(h.SERVER_COMMAND[:3], ["monetdbd", "get", "all"])
         self.assertEqual(re.findall(r"subprocess\.\w+\((\[.*?\])", code), ["[*MONETDB[action]"])
@@ -481,6 +481,41 @@ class Helper(unittest.TestCase):
 
     def set(self, new, was, **more):
         return self.ask(**{"do": "change_settings", "database": "sales", "new": new, "was": was, "restart": True, **more})
+
+    def test_sizes_come_from_names_and_numbers_only(self):
+        for key in ("sizes", "columns"):
+            sql = h.SQL[key]
+            self.assertEqual(set(re.findall(r'(?:FROM|JOIN) (\S+?)(?:\(| )', sql)), {'sys."storage"', "sys.schemas", "sys.tables", "sys.columns"}, key)
+            self.assertNotIn(";", sql)
+            self.assertNotIn("(SELECT", sql)
+
+    def once(self, rows, **request):
+        conn = mock.Mock()
+        conn.cursor.return_value.fetchall.return_value = rows
+        with mock.patch.object(h.databases, "_connect", return_value=conn):
+            r = self.ask(**request)
+        return r, conn
+
+    def test_sizes_of_tables(self):
+        r, conn = self.once([("shop", "orders", 10, 800, None, 40)], do="storage", database="sales")
+        self.assertEqual((r["ok"], r["tables"]), (True, [["shop", "orders", 10, 800, 0, 40]]))
+        conn.cursor.return_value.execute.assert_called_once_with(h.SQL["sizes"], None)
+        conn.close.assert_called_once()
+        self.assertNotIn("sales", h.databases.connections)
+        for name, code in (("webadmin", "protected"), ("old", "stopped"), ("none", "unknown")):
+            r, conn = self.once([], do="storage", database=name)
+            self.assertEqual((r["code"], conn.cursor.called), (code, False))
+
+    def test_columns_of_a_table(self):
+        rows = [("id", "int", 31, 0, 40, 0, 0), ("price", "decimal", 18, 2, 80, 0, 0), ("note", "varchar", 200, 0, 20, 90, 0), ("text", "varchar", 0, 0, 1, 2, 3), ("orders_id_pkey", "oid", None, None, 0, 0, 80)]
+        odd = "a'); drop table x; --"
+        r, conn = self.once(rows, do="columns", database="sales", schema="shop", table=odd)
+        self.assertEqual([(c["name"], c["type"], c["indexes"]) for c in r["columns"]],
+                         [("id", "int", 0), ("price", "decimal(18,2)", 0), ("note", "varchar(200)", 0), ("text", "varchar", 3), ("orders_id_pkey", "key", 80)])
+        conn.cursor.return_value.execute.assert_called_once_with(h.SQL["columns"], ("shop", odd))
+        for bad in ({"schema": None}, {"table": ""}, {"table": ["x"]}, {"schema": "x" * 1025}):
+            r, conn = self.once(rows, **{"do": "columns", "database": "sales", "schema": "shop", "table": "orders", **bad})
+            self.assertEqual((r["code"], conn.cursor.called), ("invalid", False))
 
     def test_settings_of_the_server(self):
         text = ("   property            value\nhostname         db01\nstatus           monetdbd[7] 11.55.11 (Dec2025-SP5) is serving this dbfarm\n"

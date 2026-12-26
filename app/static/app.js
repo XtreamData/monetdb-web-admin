@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
+const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'storage', 'password'], ADMIN_PAGES = ['users', 'audit', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -324,7 +324,7 @@ function openPage() {
   const p = page(); document.querySelector('main').scrollTop = 0; $('secret').hidden = true; $('secret').replaceChildren();
   ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; closeNew();
   ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
-  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
+  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'storage') openStorage(); else if (p === 'audit') drawAudit(true); else if (p === 'settings') { drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
   else if (p !== 'password') refresh();
 }
 
@@ -336,7 +336,7 @@ function showSignIn(why) {
   showPassword(false);
   closeNew(); me = null; nowData = null; ['q-ask', 'd-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
-  ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret'].forEach((id) => $(id).replaceChildren());
+  ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret', 't-db', 't-tiles', 't-y', 't-days', 't-x', 't-rows', 't-cols'].forEach((id) => $(id).replaceChildren());
 }
 function start(user) {
   me = user; $('signin').hidden = true; $('shell').hidden = false; $('si-pass').value = '';
@@ -517,6 +517,88 @@ form('user-form', 'user-err', async () => {
 
 const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', refused: 'Refused' };
 let auditLast = null;
+// --- Storage. Sizes come from the last nightly measurement, columns from the database itself
+let stored = null, storageAsk = 0, columnAsk = 0, chosenTable = null;
+const bytes = (n) => n ? size(n) : 'None', change = (n) => !n ? 'No change' : (n > 0 ? '+' : '\u2212') + size(Math.abs(n));
+const dayText = (d, year) => new Date(d + 'T00:00:00Z').toLocaleDateString([], { day: 'numeric', month: 'short', timeZone: 'UTC', ...(year ? { year: 'numeric' } : {}) });
+const dayNumber = (d) => Date.parse(d + 'T00:00:00Z') / 86400000, dayOf = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
+async function openStorage() {
+  if (!nowData) await refresh();
+  if (!me || !nowData) return;
+  const names = (nowData.databases || []).map((d) => d.name).filter((n) => n !== 'webadmin'), pick = $('t-db'), was = pick.value;
+  pick.replaceChildren(...names.map((n) => { const o = el('option', n); o.value = n; return o; })); if (names.includes(was)) pick.value = was;
+  await loadStorage();
+}
+async function loadStorage() {
+  const name = $('t-db').value, turn = ++storageAsk; message('t-note', ''); closeColumns();
+  $('t-now').disabled = !name; if (!name) { $('t-body').hidden = true; return message('t-note', 'There is no database to show.'); }
+  let d; try { d = await api('/api/storage?database=' + encodeURIComponent(name)); } catch (e) { if (me && turn === storageAsk) { $('t-body').hidden = true; message('t-note', e.status ? e.message : 'The portal service is not answering.'); } return; }
+  if (!me || turn !== storageAsk) return;
+  stored = d; const had = $('t-schema').value, all = el('option', 'All'); all.value = '';
+  $('t-schema').replaceChildren(all, ...d.schemas.map((x) => { const o = el('option', x.name); o.value = x.name; return o; })); if (d.schemas.some((x) => x.name === had)) $('t-schema').value = had;
+  $('t-sub').textContent = 'Measured once a day' + (d.measured_at ? ', last on ' + when(d.measured_at) : '');
+  message('t-note', d.problem ? 'The last measurement did not work: ' + d.problem : d.last ? '' : 'The tables of ' + name + ' have not been measured yet. This happens within a few minutes, if the database is running and set up for monitoring.');
+  $('t-body').hidden = !d.last; if (d.last) drawStorage();
+}
+function drawStorage() {
+  const d = stored, only = $('t-schema').value, parts = d.schemas.filter((x) => !only || x.name === only), sum = (l, f) => l.reduce((n, x) => n + f(x), 0);
+  const per = Object.fromEntries(d.days.map((x) => [x.day, sum(Object.entries(x.sizes), ([k, v]) => !only || k === only ? v : 0)])), last = dayNumber(d.last), total = per[d.last];
+  const from = d.since, grown = from ? total - per[from] : null, length = from ? last - dayNumber(from) : 0, free = nowData && nowData.host && nowData.host.disk_free;
+  const tile = (name, value, text) => { const c = el('div', undefined, 'card'); c.append(el('h2', name), el('div', value, 'val'), el('div', text, 'small quiet')); return c; };
+  const period = length === 30 ? 'in 30 days' : from ? 'since ' + dayText(from) : 'in 30 days';
+  $('t-tiles').replaceChildren(
+    tile(only ? 'Tables in schema ' + only : 'All tables together', total ? size(total) : '0 B', free ? size(free) + ' is free on the data disk' : ''),
+    tile('Growth ' + period, grown == null ? 'Not known yet' : change(grown), grown == null ? 'It needs a second day' : grown ? 'on average ' + change(grown / length) + ' a day' : 'between the first and the last day'),
+    tile('Tables', sum(parts, (x) => x.tables).toLocaleString(), sum(parts, (x) => x.rows).toLocaleString() + ' rows together'));
+  drawDays(per, last);
+  $('t-since').textContent = period[0].toUpperCase() + period.slice(1);
+  drawTables();
+}
+function drawDays(per, last) {
+  const first = last - 29, most = Math.max(1, ...Object.entries(per).filter(([k]) => dayNumber(k) >= first).map(([, v]) => v)) * 1.02, box = $('t-days'); let at = -1;
+  $('t-y').replaceChildren(el('span', size(most)), el('span', '0')); $('t-x').replaceChildren(el('span', dayText(dayOf(first))), el('span', dayText(dayOf(last))));
+  const bars = Array.from({ length: 30 }, (_, i) => { const v = per[dayOf(first + i)], b = el('div', undefined, 'day' + (v == null ? ' none' : '') + (i < 4 ? ' first' : i > 25 ? ' last' : '')), bar = el('i'); bar.style.height = v == null ? '3px' : Math.max(v ? 2 : 0, 100 * v / most) + '%'; b.append(bar); return b; });
+  const show = (i) => {
+    if (i === at) return; if (at >= 0) { bars[at].classList.remove('on'); bars[at].querySelector('.tip')?.remove(); } at = i; if (i < 0) return;
+    const day = dayOf(first + i), v = per[day], before = per[dayOf(first + i - 1)], tip = el('div', undefined, 'tip'); tip.setAttribute('role', 'status');
+    tip.append(el('b', v == null ? 'Not measured' : size(v)), el('div', dayText(day, true)), ...(v != null && before != null ? [el('div', v === before ? 'No change since the day before' : change(v - before) + ' since the day before')] : []));
+    tip.style.bottom = Math.min(v == null ? 3 : 120 * v / most, 60) + 8 + 'px'; bars[i].classList.add('on'); bars[i].append(tip);
+  };
+  box.replaceChildren(...bars);
+  const point = (e) => { const b = box.getBoundingClientRect(); show(Math.max(0, Math.min(29, Math.floor(30 * (e.clientX - b.left) / b.width)))); };
+  box.onpointermove = box.onpointerdown = point; box.onpointerleave = (e) => { if (e.pointerType === 'mouse') show(-1); }; box.onblur = () => show(-1);
+  box.onkeydown = (e) => { const to = { ArrowLeft: at < 0 ? 29 : Math.max(0, at - 1), ArrowRight: at < 0 ? 0 : Math.min(29, at + 1), Home: 0, End: 29, Escape: -1 }[e.key]; if (to !== undefined) { e.preventDefault(); show(to); } };
+}
+function drawTables() {
+  const d = stored, only = $('t-schema').value, text = $('t-find').value.trim().toLowerCase(), inside = d.tables.filter((t) => !only || t.schema === only), most = Math.max(1, ...inside.map((t) => t.size));
+  const list = inside.filter((t) => (t.schema + '.' + t.name).toLowerCase().includes(text)), shown = list.slice(0, 200);
+  $('t-count').textContent = (list.length > 200 ? 'The 200 largest of ' + list.length.toLocaleString() + (d.more ? ' or more' : '') + '. Use the search to find others.' : 'Largest first.') + ' Choose a table to see its columns.';
+  fill('t-rows', shown, 8, text ? 'No table with this name.' : 'There are no tables here.', (t) => {
+    const b = el('button', t.name, 'link'), share = el('div', undefined, 'share'), track = el('span'), bar = el('i'); b.type = 'button'; b.addEventListener('click', () => openColumns(t));
+    bar.style.width = Math.max(100 * t.size / most, t.size ? 0.6 : 0) + '%'; track.append(bar); share.append(track, el('b', bytes(t.size)));
+    return [b, t.schema, t.rows.toLocaleString(), share, bytes(t.values), bytes(t.texts), bytes(t.indexes), !d.since ? 'Not known yet' : t.before == null ? 'New' : change(t.size - t.before)];
+  });
+  [...$('t-rows').children].forEach((tr, i) => { if (chosenTable && shown[i] && shown[i].schema === chosenTable.schema && shown[i].name === chosenTable.name) tr.className = 'on'; });
+}
+function closeColumns() { columnAsk++; chosenTable = null; $('t-columns').hidden = true; $('t-cols').replaceChildren(); message('t-err', ''); }
+async function openColumns(t) {
+  const turn = ++columnAsk; chosenTable = t; drawTables(); message('t-err', ''); $('t-cols').replaceChildren();
+  $('t-title').textContent = 'Columns of ' + t.schema + '.' + t.name; $('t-columns').hidden = false; $('t-title').focus(); $('t-columns').scrollIntoView({ block: 'nearest' });
+  let r; try { r = await api('/api/storage/columns?' + new URLSearchParams({ database: stored.database, schema: t.schema, table: t.name })); } catch (e) { if (me && turn === columnAsk) message('t-err', e.status ? e.message : 'The portal service is not answering.'); return; }
+  if (!me || turn !== columnAsk) return;
+  const whole = (c) => c.values + c.texts + c.indexes; r.columns.sort((a, b) => whole(b) - whole(a) || a.name.localeCompare(b.name));
+  fill('t-cols', r.columns, 6, 'This table does not exist any more.', (c) => [el('b', c.name), c.type === 'key' ? pill('Key') : c.type, bytes(whole(c)), bytes(c.values), bytes(c.texts), bytes(c.indexes)]);
+  $('t-columns').scrollIntoView({ block: 'nearest' });
+}
+$('t-db').addEventListener('change', () => { $('t-schema').value = ''; $('t-find').value = ''; loadStorage(); });
+$('t-schema').addEventListener('change', () => { closeColumns(); drawStorage(); });
+$('t-find').addEventListener('input', () => { if (stored) drawTables(); });
+$('t-now').addEventListener('click', async () => {
+  const name = $('t-db').value, b = $('t-now'); b.disabled = true; b.textContent = 'Measuring…'; let problem = '';
+  try { await api('/api/storage/measure', 'POST', { database: name }); } catch (e) { problem = e.status ? e.message : 'The portal service is not answering.'; }
+  b.disabled = false; b.textContent = 'Measure Now'; if (!me || $('t-db').value !== name) return;
+  if (problem) message('t-note', problem); else await loadStorage();
+});
 async function drawAudit(fresh) {
   let list; try { list = await api('/api/audit?search=' + encodeURIComponent($('audit-q').value) + (fresh || !auditLast ? '' : '&before=' + auditLast)); } catch (e) { return message('audit-err', e.message); }
   const made = list.map((r) => {

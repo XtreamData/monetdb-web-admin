@@ -34,7 +34,7 @@ flowchart LR
 
 The portal must see and stop other people's queries, but must never read or change the data in their tables. MonetDB cannot give a login the first without the second: its `sysadmin` role allows everything, and it has no read-only transactions. So the powerful login is kept away from the portal.
 
-1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, turn its maintenance mode on and off, and change six of its settings, but never of `webadmin`. It can also create a database, kill one, and delete one after it made a snapshot. It reads the settings of the MonetDB server, without the passphrase, and cannot change them. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
+1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, turn its maintenance mode on and off, and change six of its settings, but never of `webadmin`. It can also create a database, kill one, and delete one after it made a snapshot. It reads the settings of the MonetDB server, without the passphrase, and cannot change them. It also reads the names, types, row counts and sizes of tables and columns, but not what is in them. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
 2. **Separate Linux accounts.** The portal runs as `webadmin`, the helper as `webadmin-helper`. The portal cannot read the helper's password, change any program code, or use the `monetdb` command. Nobody can sign in with these accounts.
 3. **A test guards the list.** [`tests/test_helper.py`](../tests/test_helper.py) fails if the helper gets a new action or statement. That needs a decision first.
 4. **Passwords in query texts are hidden** before they leave the helper. The queries of the portal's own database are never shown. This looks for words such as "password" and cannot recognise every secret.
@@ -133,6 +133,14 @@ An Admin can delete a database that is stopped, after typing its name. Never `we
 - **The snapshot** is in MonetDB's snapshot folder. It holds the data, users and passwords, but not the settings. Those are in the audit log. Restore it on the server with `monetdb snapshot restore NAME@1`, and set the settings again. The portal does not try to restore it as a check.
 - **It can take hours for a large database.** It goes on when the browser is closed. Do not run `scripts/deploy.sh` meanwhile: that stops it, and can leave the database read-only.
 - **Query history** of the database stays until its normal period is over.
+
+## Sizes of tables
+
+- **Once a day,** from 2 o'clock at night (server time), the backend asks the helper for the size of every table. A database that the portal has not measured before is measured at once.
+- **The sizes come from `sys.storage`,** MonetDB's own administration. MonetDB looks at a small sample of each text column to find its average length. The helper does not pass that on.
+- **Not measured:** `webadmin`, MonetDB's own tables, and databases that do not run. The portal does not start a database for this. It measures as soon as the database runs again.
+- **Values** are the columns, **texts** the strings that belong to them, and **indexes** everything MonetDB made to search faster, also for keys.
+- **The sizes of tables** are kept for a year in `table_sizes`. The columns of one table are read when someone asks for them, and are not kept.
 
 ## Settings of a database
 

@@ -19,6 +19,11 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #7F
 .own{display:flex;justify-content:space-between}.own a,.own button{min-height:36px;padding:0 12px;font:13px/1.45 "IBM Plex Sans","Segoe UI",system-ui,sans-serif;color:#fff;border:0;border-radius:6px;background:none;white-space:nowrap;cursor:pointer}.own a[aria-current]{font-weight:400}.own button:hover{background:#23296F}
 main{flex:1 1 0;min-width:0;overflow-y:auto;padding:28px 32px 36px;outline:0}
 main a{color:#0052CC}
+.pick,.top{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.pick label{width:160px}.top{justify-content:space-between;margin-bottom:6px}.top label{width:220px}
+.days{display:flex;height:120px;border-bottom:1px solid #A9B2CE}.days:focus-visible{outline:3px solid #7FB2FF;outline-offset:3px}.day{position:relative;flex:1 1 0;min-width:0;display:flex;align-items:flex-end;justify-content:center}.day i{width:76%;background:#0066FF;border-radius:2px 2px 0 0}.day.on i{background:#003E99}.day.none i{height:3px!important;background:#C9CFE2}
+.tip{position:absolute;z-index:2;left:50%;transform:translateX(-50%);background:#0A0F2E;color:#fff;border-radius:6px;padding:8px 12px;font-size:12px;line-height:1.5;white-space:nowrap;pointer-events:none}.tip b{display:block;font-size:14px;font-weight:600}.day.first .tip{left:0;transform:none}.day.last .tip{left:auto;right:0;transform:none}
+.sizes{font-variant-numeric:tabular-nums}.sizes th:nth-child(3),.sizes td:nth-child(3),.sizes th:nth-child(n+5),.sizes td:nth-child(n+5),.sizes.columns th:nth-child(4),.sizes.columns td:nth-child(4){text-align:right}.sizes tr.on td{background:#EEF4FF}
+.link{font:inherit;font-weight:600;color:#0052CC;background:none;border:0;padding:0;text-align:left;text-decoration:underline;overflow-wrap:anywhere;cursor:pointer}.share{display:flex;align-items:center;gap:10px}.share span{flex:1 1 0;min-width:40px;height:8px;border-radius:4px;background:#E9ECF6;overflow:hidden}.share i{display:block;height:8px;border-radius:4px;background:#0066FF}.share b{flex:0 0 70px;text-align:right;font-weight:600;white-space:nowrap}
 .pill{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:500;white-space:nowrap;background:#E9ECF6;color:#464E6B}.pill.good{background:#E2F3EF;color:#00584B}.pill.critical{background:#FBE9ED;color:#8E1F34}.pill.warning{background:#FBF0DC;color:#6E4200}
 @media (max-width:760px){.shell{display:block;height:auto;overflow:visible}nav{width:auto}.meta{margin-top:14px}main{overflow:visible;padding:24px 20px 32px}}
 header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:20px}
@@ -86,6 +91,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <a href="#history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Query History</a>
 <a href="#alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20h4"/></svg>Alerts<span id="nav-alerts" class="count" hidden></span></a>
 <a href="#databases"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Databases</a>
+<a href="#storage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg>Storage</a>
 <div data-admin><a href="#users"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8"/><path d="M19 15c2 1 3 3 3 6"/></svg>Users</a><a href="#audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></svg>Audit Log</a><a href="#settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings</a></div>
 <div class="meta"><div id="m-user"></div><div id="m-server"></div><div id="m-version"></div></div>
 <div class="own"><a href="#password">Change Password</a><button id="signout" type="button">Sign Out</button></div>
@@ -162,6 +168,18 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <label id="d-ask-also" class="check" hidden><input type="checkbox" id="d-lock"> <span>Turn on maintenance mode too. Without it, the database starts again as soon as someone connects.</span></label>
 <p class="err" id="d-ask-err" role="alert" hidden></p>
 <div class="acts"><button class="btn main" id="d-yes" type="button"></button><button class="btn" id="d-no" type="button">Cancel</button></div></dialog>
+</section>
+<section data-page="storage" hidden>
+<header><div><h1>Storage</h1><div class="sub" id="t-sub">Measured once a day</div></div><div class="pick"><label>Database<select id="t-db"></select></label><label>Schema<select id="t-schema"><option value="">All</option></select></label><button class="btn" id="t-now" type="button" data-admin>Measure Now</button></div></header>
+<div class="notice" id="t-note" role="status" hidden></div>
+<div id="t-body" hidden>
+<div class="trio" id="t-tiles"></div>
+<div class="card"><h2>Size over time</h2><div class="plot"><div class="y" id="t-y" style="width:auto;min-width:48px;height:120px"></div><div style="flex:1;min-width:0"><div class="days" id="t-days" tabindex="0" role="group" aria-label="Size of the tables per day. Use the arrow keys."></div><div class="x" id="t-x"></div></div></div></div>
+<div class="card"><div class="top"><div><h2>Tables</h2><p class="hint" id="t-count"></p></div><label>Find a table<input id="t-find" type="search" maxlength="200" autocomplete="off" spellcheck="false"></label></div>
+<div class="scroll"><table class="sizes"><thead><tr><th scope="col">Table</th><th scope="col">Schema</th><th scope="col">Rows</th><th scope="col" style="width:26%">Total size</th><th scope="col">Values</th><th scope="col">Texts</th><th scope="col">Indexes</th><th scope="col" id="t-since"></th></tr></thead><tbody id="t-rows"></tbody></table></div></div>
+<div class="card" id="t-columns" hidden><h2 id="t-title" tabindex="-1"></h2><p class="hint">As they are now, not from the last measurement. A key is an index that MonetDB made for a primary, unique or foreign key.</p><p class="err" id="t-err" role="alert" hidden></p>
+<div class="scroll"><table class="sizes columns"><thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Total size</th><th scope="col">Values</th><th scope="col">Texts</th><th scope="col">Indexes</th></tr></thead><tbody id="t-cols"></tbody></table></div></div>
+</div>
 </section>
 <section data-page="users" hidden>
 <header><div><h1>Users</h1><div class="sub">Admins (DBA) can look and act. Viewers (DevOps) can only look.</div></div></header>

@@ -178,6 +178,47 @@ def save_alert(alert, server_id, database_id):
 
 # --- query history -------------------------------------------------------------------
 
+# --- sizes of tables -------------------------------------------------------------
+
+def last_measurements():
+    """{database_id: the last day it was measured}"""
+    with transaction() as cur:
+        cur.execute("SELECT database_id, max(measured_on) FROM webadmin.size_measurements GROUP BY database_id")
+        return dict(cur.fetchall())
+
+
+def save_sizes(database_id, day, moment, rows, oldest):
+    """Replaces an earlier measurement of the same day, and removes what is older than `oldest`."""
+    with transaction() as cur:
+        for table in ("table_sizes", "size_measurements"):
+            cur.execute(f"DELETE FROM webadmin.{table} WHERE (database_id = %s AND measured_on = %s) OR measured_on < %s", (database_id, day, oldest))
+        cur.execute("INSERT INTO webadmin.size_measurements VALUES (%s, %s, %s)", (database_id, day, moment))
+        if rows:
+            cur.executemany("INSERT INTO webadmin.table_sizes (database_id, measured_on, schema_name, table_name, tuple_count,"
+                            " columns_bytes, strings_bytes, indexes_bytes) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)", rows)
+
+
+def measured_days(database_id, limit):
+    with transaction() as cur:
+        cur.execute("SELECT measured_on, measured_at FROM webadmin.size_measurements WHERE database_id = %s"
+                    f" ORDER BY measured_on DESC LIMIT {int(limit)}", (database_id,))
+        return cur.fetchall()
+
+
+def sizes(database_id, day):
+    with transaction() as cur:
+        cur.execute("SELECT schema_name, table_name, tuple_count, columns_bytes, strings_bytes, indexes_bytes"
+                    " FROM webadmin.table_sizes WHERE database_id = %s AND measured_on = %s", (database_id, day))
+        return cur.fetchall()
+
+
+def sizes_per_day(database_id, first):
+    with transaction() as cur:
+        cur.execute("SELECT measured_on, schema_name, sum(columns_bytes + strings_bytes + indexes_bytes) FROM webadmin.table_sizes"
+                    " WHERE database_id = %s AND measured_on >= %s GROUP BY measured_on, schema_name", (database_id, first))
+        return [(day, schema, int(size)) for day, schema, size in cur.fetchall()]
+
+
 def query_log_rules():
     with transaction() as cur:
         cur.execute("SELECT database_name, is_enabled, minimum_ms FROM webadmin.query_log_rules")
