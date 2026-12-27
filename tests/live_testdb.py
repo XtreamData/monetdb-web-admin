@@ -11,6 +11,7 @@ if os.environ.get("WEBADMIN_DATABASE") != "testdb":
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
 import auth as a  # noqa: E402
 import collector as c  # noqa: E402
+import database_users as du  # noqa: E402
 import store  # noqa: E402
 
 NAME = "zz-live-test"
@@ -26,7 +27,7 @@ def clean():
         cur.execute("DELETE FROM webadmin.query_history WHERE query_owner = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.alerts WHERE alert_key = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.jobs WHERE database_id IN (SELECT database_id FROM webadmin.monitored_databases WHERE database_name = %s)", (NAME,))
-        for table in ("table_sizes", "size_measurements", "maintenance_runs"):
+        for table in ("table_sizes", "size_measurements", "maintenance_runs", "standing_rights"):
             cur.execute(f"DELETE FROM webadmin.{table} WHERE database_id = %s", (NOWHERE,))
         cur.execute("DELETE FROM webadmin.monitored_databases WHERE database_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.servers WHERE server_name = %s", (NAME,))
@@ -102,6 +103,10 @@ try:
     ran = store.maintenance_runs(NOWHERE, 2 ** 62, 50)
     assert [(r["action"], r["table"], r["outcome"], r["error"], r["freed"]) for r in ran] == [("analyze", None, "skipped", odd, None), ("vacuum", odd, "succeeded", None, 5)], ran
     assert ran[1]["started"] == old and [r["id"] for r in store.maintenance_runs(NOWHERE, ran[0]["id"], 50)] == [ran[1]["id"]]
+    rule = du.Rule(NOWHERE, odd, 5, "s", 6, "tables", 5, frozenset(range(6000, 12000)), NAME)
+    store.save_standing_rights([rule, rule._replace(kind="functions", rights=16, seen=frozenset())])
+    store.save_standing_rights([rule._replace(rights=79), rule._replace(kind="functions", rights=0)])
+    assert [r for r in store.standing_rights() if r[0] == NOWHERE] == [tuple(rule._replace(rights=79))], "standing rights"
 
     day, then = dt.date(2026, 5, 2), dt.date(2026, 5, 1)
     never = dt.date(1990, 1, 1)

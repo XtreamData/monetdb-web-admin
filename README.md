@@ -19,7 +19,8 @@ A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases:
 - **MonetDB Server:** Admins can see the settings of the whole server, with a warning for risky ones
 
 - **Sign-in with two roles:** Admin (DBA) can look and act, Viewer (DevOps) can only look
-- **Users, audit log and settings,** for Admins
+- **Database Users:** Admins can manage the users, roles, schemas and rights of a database, also for tables that are made later
+- **Portal users, audit log and settings,** for Admins
 
 What comes next is in the [roadmap](docs/ROADMAP.md).
 

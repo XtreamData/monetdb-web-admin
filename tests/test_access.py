@@ -245,6 +245,50 @@ class Access(unittest.TestCase):
                          {("started", "sales", None), ("started", "old", None), ("failed", "old", "Nothing was deleted. The disk is full."),
                           ("succeeded", "sales: snapshot of Fri 2026-01-02 10:00:00, 1.5 MiB. Settings: nclients=20", None)})
 
+    def test_users_of_a_database(self):
+        asked = []
+
+        def helper(do, wait=0, **details):
+            asked.append({"do": do, **details})
+            if details.get("name") == "monetdb":
+                raise server.helper_client.HelperError("protected", "This user is protected.")
+            return {"users": []}
+        rights = mock.Mock(rights=lambda *a: {"asked": a})
+        ann = {"database": "sales", "name": "ann", "full": "Ann Lee", "start_schema": None, "role": "reader", "password": "her-first-secret"}
+        new = {"database": "sales", "name": "ann", "password": "her-next-secret", "admin_password": "his-own-secret"}
+        with mock.patch.object(server.helper_client, "ask", helper), mock.patch.object(server, "access_rights", rights):
+            for who, code in ((None, 401), ("vic", 403)):
+                t = self.client(who)
+                self.assertEqual([t.get("/api/access?database=sales").status_code, t.get("/api/access/rights?database=sales&name=a&table_schema=s").status_code,
+                                  t.post("/api/access/users", json=ann).status_code], [code] * 3)
+            t = self.client("ada")
+            self.assertEqual((asked, t.get("/api/access?database=webadmin").status_code), ([], 403))
+            self.assertEqual(t.get("/api/access?database=sales").json(), {"users": []})
+            self.assertEqual(t.get("/api/access/rights?database=sales&name=a&table_schema=s").json(), {"asked": ["sales", "a", "s"]})
+            self.assertEqual([t.post("/api/access/users", json=ann).status_code, t.post("/api/access/users/password", json=new).status_code,
+                              t.post("/api/access/users/password", json={**new, "name": "monetdb"}).status_code,
+                              t.put("/api/access/users/roles", json={"database": "sales", "name": "ann", "roles": ["sysadmin"], "default": None, "sysadmin": True}).status_code,
+                              t.post("/api/access/users/delete", json={"database": "sales", "name": "ann", "also": ["bob"], "schemas": ["ann"]}).status_code,
+                              t.post("/api/access/schemas", json={"database": "sales", "name": "finance", "owner": "loader"}).status_code,
+                              t.post("/api/access/schemas/delete", json={"database": "sales", "name": "finance"}).status_code], [204, 204, 403, 204, 204, 204, 204])
+            self.assertEqual(asked[1], {"do": "access_create_user", "database": "sales", "name": "ann", "full": "Ann Lee", "schema": None, "role": "reader", "password": "her-first-secret"})
+            self.assertEqual(asked[2], {"do": "access_new_password", "database": "sales", "name": "ann", "password": "her-next-secret", "admin": "his-own-secret"})
+            self.assertEqual(rights.forget.call_args_list, [mock.call("sales", {"ann", "bob"}), mock.call("sales", schema="ann"), mock.call("sales", schema="finance")])
+            change = {"database": "sales", "name": "ann", "table_schema": "shop", "tables": {"orders": 5}, "functions": {}, "later_tables": 1, "known_tables": [7]}
+            rights.change = lambda *a: a[-1]("x" * 5000)
+            self.assertEqual(t.put("/api/access/rights", json=change).status_code, 204)
+            rights.change = mock.Mock(side_effect=server.helper_client.HelperError("busy", "Someone else was changing the same thing."))
+            self.assertEqual(t.put("/api/access/rights", json=change).status_code, 409)
+            self.assertEqual(rights.change.call_args.args[:6], ("sales", "ann", "shop", {"orders": 5}, {}, {"tables": (1, [7])}))
+        server.auth.save_notes()
+        log = [(e["action"], e["outcome"], (e["detail"] or "")[:60]) for e in self.store.log if e["action"] not in ("sign_in", "refused")]
+        self.assertEqual(log, [("create_database_user", "succeeded", "sales: ann (Ann Lee), starts in its own schema, role reader"), ("database_user_password", "succeeded", "sales: ann"),
+                               ("database_user_password", "failed", "sales: monetdb"), ("change_database_roles", "succeeded", "sales: ann: roles sysadmin. At sign-in: none"),
+                               ("delete_database_user", "succeeded", "sales: ann, and with it: bob, and empty schema ann"), ("create_schema", "succeeded", "sales: finance, owner loader"),
+                               ("delete_schema", "succeeded", "sales: finance"), ("change_rights", "succeeded", "x" * 60), ("change_rights", "succeeded", "x" * 60),
+                               ("change_rights", "failed", "sales: ann in shop")])
+        self.assertNotIn("secret", str(self.store.log))
+
     def test_storage(self):
         asked = []
         sizes = mock.Mock(show=lambda name: {"database": name}, measure_now=lambda name: asked.append(name))

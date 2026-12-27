@@ -1,7 +1,7 @@
 """The only part of the portal with administrator rights in MonetDB.
 
 The portal can ask it for the few things in ACTIONS, and for nothing else. It never takes SQL
-from the portal, has no action that reads or changes your tables, and hides passwords in query texts.
+from the portal, has no action that reads or changes what is in your tables, and hides passwords in query texts.
 It runs under its own Linux account, so the portal cannot read its password or change its code.
 """
 import collections
@@ -22,7 +22,9 @@ import time
 
 import pymonetdb
 
+import access
 import server_log
+from access import LOGIN, Refused
 
 log = logging.getLogger("webadmin.helper")
 
@@ -30,7 +32,6 @@ SOCKET = os.environ.get("WEBADMIN_HELPER_SOCKET", "/run/monetdb-webadmin/helper.
 CREDENTIALS = os.environ.get("WEBADMIN_HELPER_CREDENTIALS", "/etc/monetdb-webadmin/helper")
 PORTAL_ACCOUNT = os.environ.get("WEBADMIN_PORTAL_ACCOUNT", "webadmin")
 PORTAL_DATABASE = "webadmin"                  # its queries hold password hashes, so nobody sees them
-LOGIN = "webadmin_helper"
 FIRST = "monetdb"                              # the administrator of a new database, and also its password
 DBFARM = os.environ.get("WEBADMIN_DBFARM", "/var/monetdb5/dbfarm")
 LONGEST_TEXT = 10000                         # characters kept of a query in the history
@@ -93,6 +94,7 @@ SQL = {
     "first_password": "ALTER USER SET ENCRYPTED PASSWORD %s USING OLD PASSWORD %s",
     "add_login": 'CREATE USER "webadmin_helper" WITH ENCRYPTED PASSWORD %s NAME \'Web Admin helper\' SCHEMA "sys"',
     "add_rights": 'GRANT "sysadmin" TO "webadmin_helper"',
+    **access.SQL,                             # users, roles, schemas and rights
 }
 STATUS_COMMAND = ["monetdb", "status", "-l"]
 # Every command for a whole database. Its name always comes last: without a name, some of these change all databases
@@ -108,6 +110,7 @@ MEMORY, CORES = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"), os.cpu
 # The settings an Admin can change, with the lowest and highest value. None: yes or no
 SETTINGS = {"memmaxsize": (1024 ** 3, MEMORY), "nclients": (10, 2000), "nthreads": (1, 4 * CORES), "ncopyintothreads": (1, 4 * CORES),
             "idletimeout": (0, 7 * 86400), "readonly": None}
+WRONG_SECONDS = 2                             # after a wrong password of the administrator
 LONG_SECONDS = 4 * 3600                       # a snapshot of a large database, deleting it, and maintenance of a large table
 COMMAND_SECONDS = 180                         # stopping can take a minute, and starting longer after a crash
 LOG_COMMAND = ["monetdbd", "get", "logfile", DBFARM]            # where MonetDB writes its server log
@@ -124,12 +127,6 @@ SECRET = re.compile(r"passw|passphrase|secret|token|credential|api_?key", re.I)
 ERROR_LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ERR ([^\s\[]+)\[\d+\]: (?:message repeated \d+ times: )?"
                         r"#([^:]+): createExceptionInternal: ERROR: (.*)")
 EXCEPTION = re.compile(r"(?:\w+Exception|Deprecated operation):[^:]*:(?:[0-9A-Z]{5}!)?(.*)")
-
-
-class Refused(Exception):
-    def __init__(self, code, text):
-        super().__init__(text)
-        self.code = code
 
 
 def hide_secrets(query):
@@ -593,21 +590,23 @@ def do_server(_):
 
 @contextlib.contextmanager
 def asking(name, seconds=180):
-    """Gives ask(key, ...). Over a connection of its own, so that a slow answer does not keep the others waiting."""
+    """Gives ask(key, values, names). Over a connection of its own, so that a slow answer does not keep the others waiting."""
     with databases.lock(name):
         databases.check(name)
         conn = databases._connect(name)
 
-    def ask(key, *args):
+    def ask(key, *args, **names):
         cur = conn.cursor()
         cur.arraysize = 10000
-        cur.execute(SQL[key], args or None)
+        cur.execute(access.named(SQL[key], names, args), args or None)
         return cur.fetchall() if cur.description else None
     try:
         conn.settimeout(seconds)
         yield ask
     except (pymonetdb.Error, OSError) as e:
         log.warning("%s: %s", name, e)
+        if "conflict" in str(e).lower():
+            raise Refused("busy", "Someone else was changing the same thing. Nothing was changed. Try again.") from None
         raise Refused("failed", "MonetDB did not accept this: " + str(e).strip()[:300]) from None
     finally:
         try:
@@ -1025,11 +1024,71 @@ def do_server_log(request):
         raise Refused("failed", "MonetDB's server log cannot be read. The log of the helper says why.") from None
 
 
+def manage(do, *more):
+    """Something from access.py, for one database."""
+    def action(request):
+        with asking(request.get("database"), 120) as ask:
+            return do(ask, request, *more)
+    return action
+
+
+def do_new_password(request):
+    """MonetDB lets only its administrator set the password of someone else. The portal keeps neither of the two passwords."""
+    database, name, admin = request.get("database"), request.get("name"), request.get("admin")
+    password = access.good_password(request.get("password"))
+    if not isinstance(admin, str) or not 0 < len(admin) <= 1000:
+        raise Refused("invalid", "Enter the password of MonetDB's administrator.")
+    with asking(database) as ask:
+        access.Everyone(ask).user(name)
+    try:
+        conn = databases.sign_in(database, FIRST, admin)
+    except (pymonetdb.Error, OSError) as e:
+        if "invalid credentials" in str(e).lower():
+            time.sleep(WRONG_SECONDS)
+            raise Refused("wrong", "MonetDB did not accept the administrator's password. Nothing was changed.") from None
+        raise Refused("failed", "The administrator could not sign in: " + str(e).strip()[:300]) from None
+    try:
+        conn.settimeout(60)
+        conn.cursor().execute(SQL["plan"])
+        conn.cursor().execute(access.named(SQL["new_password"], {"name": name}, True), (hashed(password),))
+    except (pymonetdb.Error, OSError) as e:
+        log.warning("%s: a password could not be changed: %s", database, e)
+        raise Refused("failed", "MonetDB did not accept this: " + str(e).strip()[:300]) from None
+    finally:
+        conn.close()
+    log.info("%s: new password for %s", database, name)
+    return {}
+
+
+def do_made(request):
+    """The numbers of all tables and functions in some schemas. Asked once a minute, over the open connection, to see what is new."""
+    name, schemas = request.get("database"), request.get("schemas")
+    if not isinstance(schemas, list) or not all(type(i) is int for i in schemas):
+        raise Refused("invalid", "The request is not complete.")
+    databases.check(name)
+    with databases.lock(name):
+        found = databases.run(name, ("all_tables",), ("all_routines",))
+    return {kind: {str(s): [i for schema, i in rows if schema == s] for s in schemas} for kind, rows in zip(("tables", "functions"), found)}
+
+
+def do_give_new(request):
+    rule = request.get("rule")
+    if not access.is_rule(rule):
+        raise Refused("invalid", "The request is not complete.")
+    with asking(request.get("database"), 120) as ask:
+        return access.give_new(ask, rule)
+
+
 # Everything the portal can ask for
 ACTIONS = {"status": do_status, "server": do_server, "storage": do_storage, "columns": do_columns, "texts": do_texts,
            "analyze": maintain("analyze"), "vacuum": maintain("vacuum"), "activity": do_activity,
            "pause": change_query("pause"), "resume": change_query("resume"), "stop": change_query("stop"),
-           "server_log": do_server_log, "history": do_history, "history_off": do_history_off,
+           "server_log": do_server_log, "access": manage(lambda ask, _: access.overview(ask)), "access_rights": manage(access.rights),
+           "access_change_rights": manage(access.change_rights), "access_made": do_made, "access_give_new": do_give_new, "access_change_roles": manage(access.change_roles),
+           "access_create_user": manage(access.create_user, hashed), "access_delete_user": manage(access.delete_user), "access_new_password": do_new_password,
+           "access_create_role": manage(access.create_role), "access_delete_role": manage(access.delete_role),
+           "access_create_schema": manage(access.create_schema), "access_delete_schema": manage(access.delete_schema),
+           "history": do_history, "history_off": do_history_off,
            **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},
            "create": do_create, "delete": do_delete, "settings": do_settings, "change_settings": do_change_settings}
 
@@ -1058,7 +1117,7 @@ class Handler(socketserver.StreamRequestHandler):
         if uid != self.server.portal_uid:
             log.warning("refused a request from account %d", uid)
             return
-        line = self.rfile.readline(65536)
+        line = self.rfile.readline(4 * 1024 ** 2)               # the rights on thousands of tables
         if line.endswith(b"\n"):
             self.wfile.write(json.dumps(answer(line)).encode() + b"\n")
 

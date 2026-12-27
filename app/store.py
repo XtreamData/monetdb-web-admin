@@ -1,5 +1,6 @@
 """Everything the portal reads from and writes to its own database, except readings."""
 import contextlib
+import json
 import os
 
 import collector as c
@@ -237,6 +238,25 @@ def save_maintenance_jobs(database_id, jobs, audit=None):
                 cur.execute("INSERT INTO webadmin.jobs (database_id, job_kind, cron_schedule, is_enabled) VALUES (%s, %s, %s, TRUE)",
                             (database_id, kind, cron))
         write_audit(cur, audit)
+
+
+def standing_rights():
+    with transaction() as cur:
+        cur.execute("SELECT database_id, grantee_name, grantee_number, schema_name, schema_number, object_kind, rights, seen_objects, set_by"
+                    " FROM webadmin.standing_rights")
+        return [(*r[:7], frozenset(json.loads(r[7])), r[8]) for r in cur.fetchall()]
+
+
+def save_standing_rights(rules):
+    """Without rights, the row goes away."""
+    with transaction() as cur:
+        for r in rules:
+            cur.execute("DELETE FROM webadmin.standing_rights WHERE database_id = %s AND grantee_number = %s AND schema_number = %s AND object_kind = %s",
+                        (r.database_id, r.name_id, r.schema_id, r.kind))
+            if r.rights:
+                cur.execute("INSERT INTO webadmin.standing_rights (database_id, grantee_name, grantee_number, schema_name, schema_number, object_kind,"
+                            " rights, seen_objects, set_by, set_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                            (r.database_id, r.name, r.name_id, r.schema, r.schema_id, r.kind, r.rights, json.dumps(sorted(r.seen)), r.user, c.utcnow()))
 
 
 def add_maintenance_runs(rows, oldest):

@@ -21,6 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 import alerts as al
 import auth as a
 import collector as c
+import database_users as du
 import helper_client
 import history as h
 import mail
@@ -46,6 +47,8 @@ table_sizes = storage.TableSizes(collector)
 alerts = al.Alerts(collector)
 upkeeping = maintenance.Maintenance(collector, table_sizes, lambda user, action, outcome, detail, error, address:
                                     auth.note(a.entry(user, action, outcome, detail[:4000], error, address)))
+access_rights = du.Access(collector, lambda user, outcome, detail, error:
+                              auth.note(a.entry(user, "give_new_rights", outcome, detail, error)))
 
 alert_mail = mail.AlertMail(alerts, f"https://{HOSTS[0]}:{PORT}/#alerts")
 
@@ -58,6 +61,7 @@ def every_minute():
         queries.every_minute()
         table_sizes.every_minute()
         upkeeping.every_minute()
+        access_rights.every_minute()
 
 
 collector.after_flush = every_minute
@@ -533,7 +537,7 @@ def history(range: str = "1h", _=Depends(viewer)):
 # --- queries and sessions (Viewer looks, Admin acts) ------------------------------------------
 
 HELPER_STATUS = {"unknown": 404, "protected": 403, "stopped": 409, "gone": 409, "not_set_up": 409, "invalid": 400,
-                 "maintenance": 409, "busy": 409, "running": 409, "first_password": 409}
+                 "maintenance": 409, "busy": 409, "running": 409, "first_password": 409, "wrong": 400}
 
 
 def ask_helper(do, **details):
@@ -684,6 +688,160 @@ def change_maintenance_schedule(body: MaintenanceSchedule, request: Request, me=
     saved(lambda: store.save_maintenance_jobs(number, jobs, a.entry(me["user_name"], "change_maintenance_schedule", detail=detail, address=address(request))))
 
 
+# --- users, roles and rights of the databases (Admin) --------------------------------------
+
+Name = Annotated[str, Field(min_length=1, max_length=1024)]
+
+
+class OfDatabase(Body):
+    database: str = Field(max_length=255)
+    name: Name
+
+
+class NewDatabaseUser(OfDatabase):
+    full: str = Field(min_length=1, max_length=200)
+    start_schema: Name | None = None          # None: one of its own
+    role: Name | None = None
+    password: str = Field(max_length=1000)
+
+
+class DatabaseUserPassword(OfDatabase):
+    password: str = Field(max_length=1000)
+    admin_password: str = Field(max_length=1000)
+
+
+class DatabaseUserRoles(OfDatabase):
+    roles: list[Name] = Field(max_length=1000)
+    default: Name | None
+    sysadmin: bool = False                    # confirmed
+
+
+class DeleteDatabaseUser(OfDatabase):
+    also: list[Name] = Field(max_length=10000)           # who else MonetDB deletes, as it was shown
+    schemas: list[Name] = Field(max_length=1000)         # its own empty schemas, as shown
+
+
+class NewSchema(OfDatabase):
+    owner: Name
+
+
+class Rights(OfDatabase):
+    table_schema: Name
+    tables: dict[Name, int] = Field(max_length=5000)
+    functions: dict[str, bool] = Field(max_length=5000)
+    later_tables: int | None = Field(default=None, ge=0, le=79)              # None: as it is
+    later_functions: bool | None = None
+    known_tables: list[int] = Field(default=[], max_length=1000000)          # what the page showed. Anything else is new
+    known_functions: list[int] = Field(default=[], max_length=1000000)
+
+
+def change_access(request, me, action, detail, do, body, **details):
+    """Asks the helper and notes it. Never put a password into `detail`."""
+    entry = dict(action=action, detail=f"{body.database}: {detail}"[:4000], address=address(request))
+    try:
+        done = ask_helper(do, wait=130, database=body.database, name=body.name, **details)
+    except HTTPException as e:
+        auth.note(a.entry(me["user_name"], outcome="failed", error=e.detail, **entry))
+        raise
+    auth.note(a.entry(me["user_name"], **entry))
+    return done
+
+
+def shown_in_access(database):
+    """The helper checks this too."""
+    if database == c.DATABASE:
+        raise HTTPException(403, "This is the portal's own database. Its users are not managed here.")
+
+
+@app.get("/api/access")
+def database_access(database: str, _=Depends(admin)):
+    shown_in_access(database)
+    return ask_helper("access", wait=130, database=database)
+
+
+@app.get("/api/access/rights")
+def database_rights(database: str, name: str, table_schema: str, _=Depends(admin)):
+    shown_in_access(database)
+    try:
+        return access_rights.rights(database, name, table_schema)
+    except helper_client.HelperError as e:
+        raise HTTPException(HELPER_STATUS.get(e.code, 503), str(e)) from None
+    except Exception:
+        log.exception("cannot read the rights")
+        raise HTTPException(503, "The portal's database is not reachable, so the rights cannot be shown now.") from None
+
+
+@app.put("/api/access/rights", status_code=204)
+def change_database_rights(body: Rights, request: Request, me=Depends(admin)):
+    shown_in_access(body.database)
+    user, later = me["user_name"], {}
+    if body.later_tables is not None:
+        later["tables"] = body.later_tables, body.known_tables
+    if body.later_functions is not None:
+        later["functions"] = du.EXECUTE if body.later_functions else 0, body.known_functions
+
+    def note(text):
+        for piece in du.pieces(text):
+            auth.note(a.entry(user, "change_rights", detail=piece, address=address(request)))
+    try:
+        access_rights.change(body.database, body.name, body.table_schema, body.tables, body.functions, later, user, note)
+    except helper_client.HelperError as e:
+        auth.note(a.entry(user, "change_rights", "failed", f"{body.database}: {body.name} in {body.table_schema}"[:4000], str(e), address(request)))
+        raise HTTPException(HELPER_STATUS.get(e.code, 503), str(e)) from None
+    except Exception:
+        log.exception("cannot change the rights")
+        raise HTTPException(503, "Nothing was changed. The portal's database is not reachable.") from None
+
+
+@app.post("/api/access/users", status_code=204)
+def new_database_user(body: NewDatabaseUser, request: Request, me=Depends(admin)):
+    detail = f"{body.name} ({body.full}), starts in {'its own schema' if body.start_schema is None else 'schema ' + body.start_schema}, role {body.role or 'none'}"
+    change_access(request, me, "create_database_user", detail, "access_create_user", body, full=body.full.strip(), schema=body.start_schema,
+                  role=body.role, password=body.password)
+
+
+@app.post("/api/access/users/password", status_code=204)
+def new_database_password(body: DatabaseUserPassword, request: Request, me=Depends(admin)):
+    change_access(request, me, "database_user_password", body.name, "access_new_password", body, password=body.password, admin=body.admin_password)
+
+
+@app.put("/api/access/users/roles", status_code=204)
+def change_database_roles(body: DatabaseUserRoles, request: Request, me=Depends(admin)):
+    detail = f"{body.name}: roles {', '.join(sorted(body.roles)) or 'none'}. At sign-in: {body.default or 'none'}"
+    change_access(request, me, "change_database_roles", detail, "access_change_roles", body, roles=body.roles, default=body.default, sysadmin=body.sysadmin)
+
+
+@app.post("/api/access/users/delete", status_code=204)
+def delete_database_user(body: DeleteDatabaseUser, request: Request, me=Depends(admin)):
+    detail = body.name + (f", and with it: {', '.join(body.also)}" if body.also else "") + (f", and empty schema {', '.join(body.schemas)}" if body.schemas else "")
+    change_access(request, me, "delete_database_user", detail, "access_delete_user", body, also=sorted(body.also), schemas=sorted(body.schemas))
+    access_rights.forget(body.database, {body.name, *body.also})
+    for schema in body.schemas:
+        access_rights.forget(body.database, schema=schema)
+
+
+@app.post("/api/access/roles", status_code=204)
+def new_role(body: OfDatabase, request: Request, me=Depends(admin)):
+    change_access(request, me, "create_role", body.name, "access_create_role", body)
+
+
+@app.post("/api/access/roles/delete", status_code=204)
+def delete_role(body: OfDatabase, request: Request, me=Depends(admin)):
+    change_access(request, me, "delete_role", body.name, "access_delete_role", body)
+    access_rights.forget(body.database, {body.name})
+
+
+@app.post("/api/access/schemas", status_code=204)
+def new_schema(body: NewSchema, request: Request, me=Depends(admin)):
+    change_access(request, me, "create_schema", f"{body.name}, owner {body.owner}", "access_create_schema", body, owner=body.owner)
+
+
+@app.post("/api/access/schemas/delete", status_code=204)
+def delete_schema(body: OfDatabase, request: Request, me=Depends(admin)):
+    change_access(request, me, "delete_schema", body.name, "access_delete_schema", body)
+    access_rights.forget(body.database, schema=body.name)
+
+
 class NewDatabase(Body):
     database: str = Field(min_length=1, max_length=63)
     password: str = Field(max_length=1000)
@@ -738,6 +896,7 @@ def delete_database(body: DeleteDatabase, request: Request, me=Depends(admin)):
             snapshot = f"{done['snapshot']['time']}, {done['snapshot']['size']}"
             detail = f"{name}: snapshot of {snapshot}. Settings: " + (", ".join(f"{k}={v}" for k, v in done["settings"].items()) or "all default")
             auth.note(a.entry(user, detail=detail[:4000], **entry))
+            access_rights.forget(name)
             collector.note_gone(name)
             DELETING[name] = {"state": "done", "error": None, "snapshot": snapshot}
         except Exception as e:
@@ -974,6 +1133,11 @@ def index():
 @app.get("/logo.svg")
 def logo():
     return FileResponse(os.path.join(HERE, "static", "logo.svg"), media_type="image/svg+xml")
+
+
+@app.get("/access.js")
+def access_script():
+    return FileResponse(os.path.join(HERE, "static", "access.js"), media_type="text/javascript")
 
 
 @app.get("/app.js")

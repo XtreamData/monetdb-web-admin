@@ -48,6 +48,12 @@
 | 2026-12-26 | Emails never hold the text of a query | It can hold business data, and an email leaves the server |
 | 2026-12-26 | The helper may read the whole MonetDB server log. Admins only, on the page Server Log | Decided by the owner. The log can hold more than errors |
 | 2026-12-26 | Cleaning up skips tables with compressed columns | MonetDB refuses this for one column, but does not check it for a whole table |
+| 2026-12-28 | The helper may manage the users, roles, schemas and rights of a database. Admins only, never for `webadmin` | Decided by the owner. The Admin chooses one database first, because every database has its own |
+| 2026-12-28 | The portal gives rights on new tables and functions by itself, where an Admin ticked this. Each time is in the audit log | Decided by the owner. MonetDB has no rights for a whole schema or for tables made later |
+| 2026-12-28 | Admins may create schemas and delete empty ones. A user's own empty schema goes with the user | Decided by the owner. No data can be lost this way |
+| 2026-12-28 | Admins may give `sysadmin` to a database user, after an extra question | Decided by the owner |
+| 2026-12-28 | A new password for a database user also needs the password of `monetdb`, which the portal does not keep | MonetDB lets only that user set the password of someone else |
+| 2026-12-28 | Users folds out in the panel into Portal and Database. The pages are Portal Users and Database Users | Decided by the owner |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 

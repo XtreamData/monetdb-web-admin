@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'storage', 'maintenance', 'password'], ADMIN_PAGES = ['users', 'audit', 'serverlog', 'settings'];
+const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'storage', 'maintenance', 'password'], ADMIN_PAGES = ['users', 'dbusers', 'audit', 'serverlog', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -322,11 +322,13 @@ async function refresh() {
     message('offline', e.status === 503 ? e.message : 'The portal service is not answering. These figures may be out of date.');
   }
 }
+function foldUsers(open) { $('nav-kids').hidden = !open; $('nav-users').setAttribute('aria-expanded', String(open)); }
+$('nav-users').addEventListener('click', () => foldUsers($('nav-kids').hidden));
 function openPage() {
-  const p = page(); document.querySelector('main').scrollTop = 0; $('secret').hidden = true; $('secret').replaceChildren();
+  const p = page(); document.querySelector('main').scrollTop = 0; if (p === 'users' || p === 'dbusers') foldUsers(true); $('secret').hidden = true; $('secret').replaceChildren();
   ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; closeNew();
   ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'e-err', 'e-ok', 'l-err', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
-  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'history') openHistory(); else if (p === 'storage') openStorage(); else if (p === 'maintenance') openMaintenance(); else if (p === 'audit') drawAudit(true); else if (p === 'serverlog') openLog(); else if (p === 'settings') { drawEmail(); drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
+  if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'dbusers') openAccess(); else if (p === 'history') openHistory(); else if (p === 'storage') openStorage(); else if (p === 'maintenance') openMaintenance(); else if (p === 'audit') drawAudit(true); else if (p === 'serverlog') openLog(); else if (p === 'settings') { drawEmail(); drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
   else if (p !== 'password') refresh();
 }
 
@@ -336,7 +338,7 @@ $('si-show').addEventListener('click', () => { showPassword($('si-pass').type ==
 $('signin-form').addEventListener('submit', () => showPassword(false), true);
 function showSignIn(why) {
   showPassword(false);
-  closeNew(); me = null; nowData = null; upkeep = null; going = null; beginning = needFresh = loadingRuns = false; ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
+  closeNew(); forgetAccess(); foldUsers(false); me = null; nowData = null; upkeep = null; going = null; beginning = needFresh = loadingRuns = false; ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
   ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret', 't-db', 't-tiles', 't-y', 't-days', 't-x', 't-rows', 't-cols', 'w-db', 'w-schema', 'w-table', 'w-turns', 'w-rows', 'l-from', 'l-rows', 'l-file', 'l-hidden', 'e-pass', 'e-last'].forEach((id) => $(id).replaceChildren()); $('e-form').reset(); $('l-form').reset(); $('l-more').hidden = true; logBefore = null;
 }
@@ -517,7 +519,7 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add user', change_user: 'Change user', reset_password: 'New password', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', update_statistics: 'Update statistics', clean_up_texts: 'Clean up texts', stop_table_maintenance: 'Stop table maintenance', change_maintenance_schedule: 'Maintenance schedule', change_email: 'Email for alerts', send_test_email: 'Send test email', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add portal user', change_user: 'Change portal user', reset_password: 'New portal password', create_database_user: 'Create user', delete_database_user: 'Delete user', database_user_password: 'New password', change_database_roles: 'Change roles', change_rights: 'Change rights', give_new_rights: 'Rights on new tables', create_role: 'Create role', delete_role: 'Delete role', create_schema: 'Create schema', delete_schema: 'Delete schema', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', update_statistics: 'Update statistics', clean_up_texts: 'Clean up texts', stop_table_maintenance: 'Stop table maintenance', change_maintenance_schedule: 'Maintenance schedule', change_email: 'Email for alerts', send_test_email: 'Send test email', refused: 'Refused' };
 let auditLast = null;
 // --- Storage. Sizes come from the last nightly measurement, columns from the database itself
 let stored = null, storageAsk = 0, columnAsk = 0, chosenTable = null;
@@ -855,4 +857,3 @@ form('settings-form', 'set-err', async () => { const n = Number($('set-days').va
 });
 addEventListener('hashchange', () => { if (me) openPage(); });
 setInterval(refresh, 15000);
-api('/api/me').then(start, (e) => { if (e.status !== 401) showSignIn('The portal service is not answering.'); });

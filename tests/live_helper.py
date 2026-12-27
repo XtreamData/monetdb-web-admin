@@ -1,6 +1,6 @@
 """Checks against a real MonetDB that the helper sees who ran a query, from where, and whether it failed or was stopped.
 
-Uses testdb only. Maintenance is tried on a small table that the portal itself made there. scripts/deploy.sh runs it as the helper's own account.
+Uses testdb only, and removes what it adds. Maintenance is tried on a small table that the portal itself made there. scripts/deploy.sh runs it as the helper's own account.
 """
 import json
 import logging
@@ -103,6 +103,105 @@ cur.execute(SAME)
 if not before or cur.fetchall() != before:
     sys.exit("A table in testdb is not the same after maintenance.")
 print("The helper updates statistics and cleans up texts, and the table stays the same.")
+
+# Users, roles, schemas and rights. Everything here has a name that begins with zz_live, and is removed again
+ROLE, USER, SCHEMA, PASSWORD = "zz_live_role", "zz_live_user", "zz_live_schema", "zz live " + os.urandom(12).hex()
+
+
+def ask(do, fine=True, **request):
+    answer = h.answer(json.dumps({"do": "access" + do, "database": DATABASE, **request}))
+    if fine and not answer["ok"]:
+        raise AssertionError(f"access{do} {({k: v for k, v in request.items() if k != 'password'})}: {answer}")
+    return answer
+
+
+def as_user(sql):
+    """What the new user gets to see, or the error."""
+    conn = db.sign_in(DATABASE, USER, PASSWORD)
+    try:
+        mine = conn.cursor()
+        mine.execute(sql)
+        return mine.fetchall() if mine.description else "done"
+    except pymonetdb.Error as e:
+        return str(e).strip()
+    finally:
+        conn.close()
+
+
+def remove_live():
+    seen = ask("")
+    if any(s["name"] == SCHEMA for s in seen["schemas"]):
+        for what in ("FUNCTION zz_double(int)", "FUNCTION zz_double(bigint)", "TABLE zz_one", "TABLE zz_two", "TABLE zz_three"):
+            cur.execute(f"DROP {what.replace(' ', ' IF EXISTS ' + SCHEMA + '.', 1)}")
+    for user in seen["users"]:
+        if user["name"] in (USER, USER + "2"):
+            ask("_delete_user", name=user["name"], also=[], schemas=user["owns"])
+    if any(s["name"] == SCHEMA for s in seen["schemas"]):
+        ask("_delete_schema", name=SCHEMA)
+    if any(r["name"] == ROLE for r in seen["roles"]):
+        ask("_delete_role", name=ROLE)
+
+
+def check(what, found, wanted):
+    if found != wanted:
+        raise AssertionError(f"{what}: {found!r}, and not {wanted!r}")
+
+
+try:
+    remove_live()
+    was = ask("")
+    try:
+        ask("_create_schema", name=SCHEMA, owner="sysadmin")
+        cur.execute(f"CREATE TABLE {SCHEMA}.zz_one (i INT)")
+        cur.execute(f"CREATE TABLE {SCHEMA}.zz_two (i INT)")
+        for kind in ("int", "bigint"):
+            cur.execute(f"CREATE FUNCTION {SCHEMA}.zz_double(i {kind}) RETURNS {kind} BEGIN RETURN i; END")
+        ask("_create_role", name=ROLE)
+        ask("_create_user", name=USER, full="It's a \\ test, 100% ü", schema=SCHEMA, role=ROLE, password=PASSWORD)
+        me = next(u for u in ask("")["users"] if u["name"] == USER)
+        check("the new user", [me[k] for k in ("full", "schema", "roles", "default", "owns", "made")], ["It's a \\ test, 100% ü", SCHEMA, [ROLE], ROLE, [], []])
+        read = f"SELECT count(*) FROM {SCHEMA}.zz_one"
+        check("without rights", "access denied" in str(as_user(read)).lower(), True)
+
+        rights = ask("_rights", name=ROLE, schema=SCHEMA)
+        double = {f["types"]: str(f["id"]) for f in rights["functions"]}
+        check("tables and functions", ([t["name"] for t in rights["tables"]], sorted(double)), (["zz_one", "zz_two"], ["bigint", "int"]))
+        done = ask("_change_rights", name=ROLE, schema=SCHEMA, tables={"zz_one": 79, "zz_two": 1}, functions={double["int"]: True})
+        check("rights given", len(done["done"]), 3)
+        check("reading through the role", as_user(read), [(0,)])
+        check("adding rows", as_user(f"INSERT INTO {SCHEMA}.zz_one VALUES (1)"), "done")
+        check("adding rows without the right", "insufficient" in str(as_user(f"INSERT INTO {SCHEMA}.zz_two VALUES (1)")).lower(), True)
+        ask("_change_rights", name=ROLE, schema=SCHEMA, tables={"zz_one": 1}, functions={double["int"]: False, double["bigint"]: True})
+        now = ask("_rights", name=ROLE, schema=SCHEMA)
+        check("rights after a change", ([t["rights"] for t in now["tables"]], {f["types"]: f["execute"] for f in now["functions"]}), ([1, 1], {"int": False, "bigint": True}))
+
+        cur.execute(f"CREATE TABLE {SCHEMA}.zz_three (i INT)")
+        made = ask("_made", schemas=[now["schema_id"]])["tables"][str(now["schema_id"])]
+        new = sorted(set(made) - set(now["known"]["tables"]))
+        check("new tables", len(new), 1)
+        rule = {"kind": "tables", "name": ROLE, "name_id": now["name_id"], "schema": SCHEMA, "schema_id": now["schema_id"], "rights": 5, "new": new}
+        check("rights on a new table", ask("_give_new", rule=rule)["done"], [["zz_three", "+Read +Insert"]])
+
+        ask("_change_roles", name=USER, roles=[ROLE], default=None)
+        check("a role that does not count at sign-in", "access denied" in str(as_user(read)).lower(), True)
+        ask("_change_roles", name=USER, roles=[], default=None)
+        ask("_change_rights", name=USER, schema=SCHEMA, tables={"zz_one": 1}, functions={})
+        check("reading with a right of its own", as_user(read), [(1,)])
+        ask("_change_roles", name=USER, roles=[ROLE], default=ROLE)
+        ask("_create_user", name=USER + "2", full="With a schema of its own", schema=None, role=ROLE, password=PASSWORD)
+        two = next(u for u in ask("")["users"] if u["name"] == USER + "2")
+        check("a user with its own schema", [two[k] for k in ("schema", "roles", "default", "owns")], [USER + "2", [ROLE], ROLE, [USER + "2"]])
+        ask("_delete_user", name=USER + "2", also=[], schemas=[USER + "2"])
+        check("a schema that is not empty", ask("_delete_schema", fine=False, name=SCHEMA).get("code"), "gone")
+        check("a protected user", ask("_delete_user", fine=False, name="monetdb", also=[], schemas=[]).get("code"), "protected")
+        ask("_delete_role", name=ROLE)
+        check("signing in after the role is deleted", as_user("SELECT 1"), [(1,)])
+    finally:
+        remove_live()
+    check("everything after the test", ask(""), was)
+except (AssertionError, pymonetdb.Error, OSError) as e:
+    sys.exit(f"Users and rights do not work as expected in testdb. {e}")
+print("The helper makes and deletes users, roles and schemas, and changes rights.")
 
 other.cursor().execute("SET optimizer = 'default_pipe'")        # so that the queries of this test are logged
 h.LOGIN = "nobody"                            # otherwise the helper leaves out its own queries

@@ -14,9 +14,10 @@ The mock-up shows where the portal is heading. All figures in it are sample data
 | Backups | `monetdb snapshot list` | `monetdb snapshot create`, `restore`, `destroy` | 8 |
 | Configuration | `monetdb get all`, `monetdbd get all` | `monetdb set`, `monetdbd set` | 4 |
 | Server Log | MonetDB's server log | None | 6, works |
+| Database Users | `sys.users`, `sys.auths`, `sys.user_role`, `sys.privileges`, `sys.schemas`, names of tables and functions | `CREATE`, `ALTER` and `DROP USER`, `CREATE` and `DROP ROLE` and `SCHEMA`, `GRANT`, `REVOKE` | 6, works |
 | Trace levels | `logging.compinfo` | `logging.setcomplevel`, `logging.resetlayerlevel` | 6 |
 
-Added in milestone 2, not in the mock-up: sign-in, users, audit log and portal settings.
+Added in milestone 2, not in the mock-up: sign-in, portal users, audit log and portal settings.
 
 ## Working now
 
@@ -32,7 +33,8 @@ Added in milestone 2, not in the mock-up: sign-in, users, audit log and portal s
 ![Create a database](images/portal-database-create.png)
 ![Delete a database](images/portal-database-delete.png)
 ![Sign-in](images/portal-signin.png)
-![Users](images/portal-users.png)
+![Portal users](images/portal-users.png)
+![Database users](images/portal-database-users.png)
 ![Audit log](images/portal-audit.png)
 ![Server log](images/portal-serverlog.png)
 ![Settings](images/portal-settings.png)

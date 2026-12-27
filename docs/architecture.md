@@ -34,7 +34,7 @@ flowchart LR
 
 The portal must see and stop other people's queries, but must never read or change the data in their tables. MonetDB cannot give a login the first without the second: its `sysadmin` role allows everything, and it has no read-only transactions. So the powerful login is kept away from the portal.
 
-1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, turn its maintenance mode on and off, and change six of its settings, but never of `webadmin`. It can also create a database, kill one, and delete one after it made a snapshot. It reads the settings of the MonetDB server, without the passphrase, and cannot change them. It also reads the names, types, row counts and sizes of tables and columns, but not what is in them. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It accepts no SQL.
+1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, turn its maintenance mode on and off, and change six of its settings, but never of `webadmin`. It can also create a database, kill one, and delete one after it made a snapshot. It reads the settings of the MonetDB server, without the passphrase, and cannot change them. It also reads the names, types, row counts and sizes of tables and columns, but not what is in them. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It manages the users, roles, schemas and rights of a database. It accepts no SQL.
 2. **Separate Linux accounts.** The portal runs as `webadmin`, the helper as `webadmin-helper`. The portal cannot read the helper's password, change any program code, or use the `monetdb` command. Nobody can sign in with these accounts.
 3. **A test guards the list.** [`tests/test_helper.py`](../tests/test_helper.py) fails if the helper gets a new action or statement. That needs a decision first.
 4. **Passwords in query texts are hidden** before they leave the helper. The queries of the portal's own database are never shown. This looks for words such as "password" and cannot recognise every secret.
@@ -43,7 +43,8 @@ What it does not cover:
 
 - Stopping a query undoes changes that the query has not committed. That is what stopping is for.
 - Someone with root on the server can do anything, with or without the portal.
-- Deleting a database removes its data by nature. It has its own safeguards, see [deleting a database](#deleting-a-database). Restoring, planned for milestone 5, needs its own decision.
+- Deleting a database removes its data by nature. It has its own safeguards, see [deleting a database](#deleting-a-database). Restoring, planned for milestone 8, needs its own decision.
+- An Admin can make a database user, choose its password, and give it rights, up to `sysadmin`. The portal still cannot read a table, but whoever signs in to MonetDB as that user can. So an Admin of the portal must be someone you trust with the data. Every change of a user or a right is in the audit log.
 
 ## Query history
 
@@ -105,6 +106,29 @@ What it does not cover:
 3. If MonetDB is down, readings wait in memory for up to a day. They are lost if the backend stops in that time.
 
 The tables are in [`sql`](../sql). `manage.py migrate` applies new files in order. Times are UTC. Passwords are never stored there.
+
+## Users, roles and rights of a database
+
+Only Admins see the page Database Users. An Admin chooses a database first, because in MonetDB every database has its own users, roles and rights. Never `webadmin`.
+
+**How MonetDB works here**
+
+- **A right belongs to a user or a role.** Rights on tables: Read (`SELECT`), Insert, Update, Delete, Truncate. On functions and procedures: Execute. There is no right for a whole schema.
+- **Only one role counts at a time:** the default role at sign-in, or another one after `SET ROLE`. A user's own rights count too. A role cannot have a role.
+- **The owner of a schema,** a user or a role, can create, alter and drop everything in it. There is no separate right for that, and the owner cannot be changed later.
+- **`sysadmin` is an administrator role.** The portal asks before it gives it.
+
+**How the portal does it**
+
+- **The statements are a fixed list** in [`helper/access.py`](../helper/access.py). Names of users, roles, schemas and tables cannot be sent as values in these statements. So the helper looks them up in the database first, and puts them in quotes. New names can have only small letters, digits and `_`.
+- **One save is one transaction.** The helper changes only what differs, and checks the result before it commits.
+- **"Also for tables made later"** is something MonetDB does not have. The portal keeps the tick in `standing_rights`, with the numbers of the tables that were there already. Once a minute it looks for others and gives them the same rights. Such a change is in the audit log with the user Schedule. The numbers of the user and the schema count too, so someone new with an old name gets nothing.
+- **Setting a new password needs the password of `monetdb`.** MonetDB lets only that user set the password of someone else, and the role `sysadmin` is not enough. The Admin types it, the helper signs in once with it, and nobody keeps it.
+- **Passwords go to MonetDB as a hash,** and are in no log.
+- **Only an empty schema can be deleted,** so this can never delete data. A user's own empty schema goes together with the user.
+- **Protected:** `monetdb`, `.snapshot`, `webadmin_helper`, `portal`, the roles `public` and `sysadmin`, and MonetDB's own schemas.
+
+**Never delete the login `webadmin_helper`.** `DROP USER` in MonetDB also deletes every user that this user created, and all users made in the portal are created by `webadmin_helper`. Before the portal deletes a user, it shows who would go too. Roles and rights belong to the role `sysadmin`, so they do not depend on one login.
 
 ## Things to know about MonetDB
 
