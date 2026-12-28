@@ -27,6 +27,7 @@ import helper_client
 import history as h
 import mail
 import maintenance
+import mask
 import storage
 import store
 
@@ -122,13 +123,23 @@ async def lifespan(_):
 app = FastAPI(title="MonetDB Web Admin", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
+async def masked(r):
+    """Every answer with data goes through here, so no page can forget to hide IP addresses and paths."""
+    if not r.headers.get("content-type", "").startswith("application/json"):
+        return r
+    body = b"".join([part async for part in r.body_iterator])
+    out = Response(json.dumps(mask.everything(json.loads(body)), ensure_ascii=False).encode() if body else b"", r.status_code)
+    out.raw_headers = [(k, v) for k, v in r.raw_headers if k != b"content-length"] + [(b"content-length", str(len(out.body)).encode())]
+    return out
+
+
 @app.middleware("http")
 async def protect(request: Request, call_next):
     origin = request.headers.get("origin")
     if request.method not in ("GET", "HEAD") and origin != f"{request.url.scheme}://{request.headers.get('host')}":
         r = JSONResponse({"detail": "This request did not come from the portal."}, 403)
     else:
-        r = await call_next(request)
+        r = await masked(await call_next(request))
     r.headers["Content-Security-Policy"] = (
         "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self';"
         " form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -393,6 +404,7 @@ def server_settings(_=Depends(admin)):
     except Exception as e:                    # show the rest
         log.warning("cannot read the version of MonetDB: %s", e)
         found["version"] = None
+    found["local_only"] = (found.get("settings") or {}).get("listenaddr") in ("localhost", "127.0.0.1", "::1")           # the page sees no addresses
     return found
 
 
@@ -418,6 +430,8 @@ class Email(Body):
 
 def checked_email(body, needed):
     """The settings for email, tidied up. needed: whether they must be complete."""
+    if body.host.strip() == mask.IP:          # it was shown hidden, so it stays as it is
+        body.host = alert_mail.show()["host"]
     new = {**body.model_dump(), "to": list(dict.fromkeys(x.strip() for x in body.to if x.strip())),
            **{k: getattr(body, k).strip() for k in ("host", "sender", "user")}}
     for bad in [x for x in new["to"] + [new["sender"]] if x and (len(x) > 254 or not mail.ADDRESS.fullmatch(x))]:
@@ -1032,7 +1046,7 @@ def moment(text, name):
 
 def chosen_queries(database: str = "", user: str = "", session: int | None = None, search: str = "", outcome: str = "",
                    hours: int = 24, start: str = "", end: str = "", minimum_ms: int = 0,
-                   address: str = "", host: str = "", application: str = ""):
+                   host: str = "", application: str = ""):
     """The filters of the query history. The list and the numbers above it use the same ones."""
     if not (0 <= hours <= 87600 and 0 <= minimum_ms <= 86400000 and (session is None or 0 <= session < 2 ** 31)
             and outcome in ("", "finished", "stopped", "failed", "ended")):
@@ -1045,7 +1059,7 @@ def chosen_queries(database: str = "", user: str = "", session: int | None = Non
         since, until = c.utcnow() - dt.timedelta(hours=hours) if hours else None, None
     return {"database": database[:255], "user": user.strip()[:255], "session": session, "search": search.strip()[:500],
             "outcome": outcome, "since": since, "until": until, "minimum_ms": minimum_ms,
-            "address": address.strip()[:255], "host": host.strip()[:255], "application": application.strip()[:255]}
+            "host": host.strip()[:255], "application": application.strip()[:255]}
 
 
 @app.get("/api/query-history")

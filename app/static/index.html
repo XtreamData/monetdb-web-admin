@@ -154,7 +154,6 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <label>User<input id="h-user" maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
 <label>Application<input id="h-app" maxlength="255" autocomplete="off"></label>
 <label>Host<input id="h-host" maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-<label>Client address<input id="h-address" maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
 <label>Session ID<input id="h-session" type="number" min="0" max="2147483647"></label>
 <label>Result<select id="h-outcome"><option value="">All</option><option value="finished">Finished</option><option value="stopped">Stopped</option><option value="failed">Failed</option><option value="ended">Ended</option></select></label>
 <label>Text in query or error<input id="h-text" type="search" maxlength="500"></label>
@@ -289,7 +288,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <label>Security<select id="e-security"><option value="starttls">STARTTLS</option><option value="tls">TLS</option><option value="none">None</option></select><span class="hint" id="e-security-text"></span></label>
 <label>From<input id="e-from" autocomplete="off" spellcheck="false" maxlength="254" placeholder="monetdb-admin@example.com"></label>
 <label>User name<input id="e-user" autocomplete="off" spellcheck="false" maxlength="254"><span class="hint">Empty if the mail server needs no sign-in.</span></label>
-<div style="font-size:13px"><div>Password</div><div class="at" id="e-pass"></div><p class="hint">Set it on the server with:<br><code>sudo bash /opt/monetdb-web-admin/scripts/mail_password.sh</code></p></div></div>
+<div style="font-size:13px"><div>Password</div><div class="at" id="e-pass"></div><p class="hint">Set it on the server, in the folder of the portal, with:<br><code>sudo bash scripts/mail_password.sh</code></p></div></div>
 <div class="acts"><button class="btn main">Save</button><button class="btn" id="e-test" type="button">Send Test Email</button><p class="err" id="e-err" role="alert" hidden></p><p class="ok" id="e-ok" role="status" hidden></p></div>
 <p class="hint" id="e-last"></p></form>
 <form class="card form" id="settings-form" style="max-width:none">

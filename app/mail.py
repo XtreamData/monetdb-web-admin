@@ -57,9 +57,9 @@ def send(settings, subject, text):
     if settings["user"]:
         found = password()
         if not found:
-            raise MailError("The password is not set yet. Set it on the server with: sudo bash /opt/monetdb-web-admin/scripts/mail_password.sh")
+            raise MailError("The password is not set yet. Set it on the server, in the folder of the portal, with: sudo bash scripts/mail_password.sh")
         if found[0] != host.lower():
-            raise MailError(f"The password on the server is for {found[0]}, not for {host}. Set it again with: sudo bash /opt/monetdb-web-admin/scripts/mail_password.sh")
+            raise MailError(f"The password on the server is for {found[0]}, not for {host}. Set it again in the folder of the portal, with: sudo bash scripts/mail_password.sh")
         secret = found[1]
     message = email.message.EmailMessage(policy=email.policy.default.clone(max_line_length=900))      # a short limit breaks the subject
     message["Subject"] = " ".join(subject.split())[:200]

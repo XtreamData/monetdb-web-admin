@@ -58,6 +58,7 @@
 | 2026-12-28 | A page About is the last one in the panel, also for Viewers. It says that this is a prototype, links to this repository, and shows versions and details of MonetDB, the server and each database. For this the helper reads a few values of `sys.environment` and counts tables, without names | Asked by the owner |
 | 2026-12-28 | The helper may turn MonetDB's detailed logging on and off. Admins only, and always with a time limit | Decided by the owner |
 | 2026-12-28 | Several MonetDB servers in one portal comes after version 1.0. The alert for missed snapshots comes with the snapshot schedule | Decided by the owner, so that version 1.0 does not wait for them |
+| 2026-12-28 | The portal hides all IP addresses and paths of files, for Admins too. It keeps the real values in its database, for example in the audit log | Decided by the owner. One place does it, `app/mask.py`, for every answer, so no page can forget it |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 

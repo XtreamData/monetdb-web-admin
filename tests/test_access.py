@@ -127,6 +127,34 @@ class Access(unittest.TestCase):
         waves = self.client().get("/waves.svg")
         self.assertEqual((waves.status_code, waves.headers["content-type"]), (200, "image/svg+xml"))
 
+    def test_no_answer_shows_an_ip_address_or_a_path(self):
+        self.client("ada")
+        t = self.client("ada")
+        with mock.patch.object(server, "address", lambda request: "192.0.2.77"):
+            t.post("/api/signin", json={"user_name": "vic", "password": GOOD})
+        t = self.client("ada")
+        server.auth.save_notes()
+        self.assertIn("192.0.2.77", str(self.store.log))                      # kept as it is
+        self.assertNotIn("192.0.2.77", t.get("/api/audit").text)
+        self.assertIn(server.mask.IP, t.get("/api/audit").text)
+
+        def helper(do, wait=0, **details):
+            if details.get("text"):
+                raise server.helper_client.HelperError("failed", "Cannot open /srv/monetdb/log for 192.0.2.5")
+            return {"path": "/srv/monetdb/log", "lines": [{"text": "client 192.0.2.5 at '/srv/a b'"}], "settings": {"listenaddr": "127.0.0.1", "dbfarm": "/srv/farm"}}
+        with mock.patch.object(server.helper_client, "ask", helper):
+            for path in ("/api/server-log", "/api/server-log?text=x", "/api/server-settings"):
+                r = t.get(path)
+                self.assertNotRegex(r.text, r"192\.0|127\.0|srv", path)
+                self.assertEqual(int(r.headers["content-length"]), len(r.content))
+            self.assertTrue(t.get("/api/server-settings").json()["local_only"])
+        self.assertEqual(t.get("/api/history?address=192.0.2.5").status_code, t.get("/api/history").status_code)
+
+    def test_a_hidden_mail_server_stays_as_it_is(self):
+        body = server.Email(on=False, send="all", to=[], host=server.mask.IP, port=25, security="none", sender="", user="")
+        with mock.patch.object(server.alert_mail, "show", lambda: {"host": "192.0.2.9"}):
+            self.assertEqual(server.checked_email(body, False)["host"], "192.0.2.9")
+
     def test_about(self):
         self.assertEqual(self.client().get("/api/about").status_code, 401)
         d = self.client("vic").get("/api/about")
@@ -204,7 +232,7 @@ class Access(unittest.TestCase):
             self.assertEqual((d["start"], d["step"], len(d["queries"])), ("2026-05-01T00:00:00Z", 60, 31))
             self.assertEqual((d["queries"][:4], d["failed"][0], d["stopped"][3], d["sessions"][:4]), ([7, 0, 0, 1], 2, 1, [2, 0, 0, 1]))
             self.assertEqual(d["totals"], {"sessions": 2, "queries": 8, "stopped": 1, "failed": 2})
-            self.assertEqual([asked[0][2][k] for k in ("session", "outcome", "host", "address")], [3, "failed", "bi02", ""])
+            self.assertEqual([asked[0][2][k] for k in ("session", "outcome", "host")], [3, "failed", "bi02"])
             for hours in (1, 24, 168, 720, 87600):
                 self.assertLessEqual(len(t.get(f"/api/query-history/numbers?hours={hours}").json()["queries"]), server.MOST_STEPS + 1)
         for bad in ("start=x&end=y", "start=2026-05-01T00:00:00Z", "start=2026-05-02T00:00:00Z&end=2026-05-01T00:00:00Z", "outcome=x", "session=-1", "hours=-1"):
@@ -325,7 +353,7 @@ class Access(unittest.TestCase):
             with mock.patch.object(store, "monetdb_version", lambda: "11.55.11 (Dec2025-SP5)"):
                 self.assertEqual(t.get("/api/server-settings").json()["version"], "11.55.11 (Dec2025-SP5)")
             with mock.patch.object(store, "monetdb_version", side_effect=OSError("down")):
-                self.assertEqual(t.get("/api/server-settings").json(), {"passphrase": False, "settings": {}, "version": None})
+                self.assertEqual(t.get("/api/server-settings").json(), {"passphrase": False, "settings": {}, "version": None, "local_only": False})
 
     def test_creating_a_database(self):
         asked, secret = [], "correct horse 99"

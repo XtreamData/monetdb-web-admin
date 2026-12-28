@@ -283,7 +283,7 @@ async function drawQueries() {
   } catch (e) {
     if (!me) return; if (!e.status) throw e;
     $('q-body').hidden = true; $('q-sub').textContent = '';
-    message('q-note', e.reason === 'not_set_up' ? 'Monitoring is not set up for ' + db + ' yet. An administrator of the server can do this with: sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh ' + db : e.message);
+    message('q-note', e.reason === 'not_set_up' ? 'Monitoring is not set up for ' + db + ' yet. An administrator of the server can do this in the folder of the portal, with: sudo bash scripts/enable_monitoring.sh ' + db : e.message);
   } finally { reading = false; }
 }
 $('q-db').addEventListener('change', () => { document.querySelectorAll('#q-body details[open]').forEach((x) => { x.open = false; }); message('q-err', ''); refresh(); });
@@ -405,7 +405,7 @@ async function drawRules() {
       b.addEventListener('click', async () => {
         message('c-err', ''); b.disabled = true;
         try { await api('/api/query-log', 'PUT', { database: r.database, enabled, minimum_ms: Number(ms.value) }); }
-        catch (e) { b.disabled = false; return message('c-err', e.reason === 'not_set_up' ? 'Monitoring is not set up for ' + r.database + ' yet. An administrator of the server can do this with: sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh ' + r.database : e.message); }
+        catch (e) { b.disabled = false; return message('c-err', e.reason === 'not_set_up' ? 'Monitoring is not set up for ' + r.database + ' yet. An administrator of the server can do this in the folder of the portal, with: sudo bash scripts/enable_monitoring.sh ' + r.database : e.message); }
         drawRules().catch(() => {});
       });
     };
@@ -454,7 +454,7 @@ let found = 0, chosen = {}, searches = 0;
 function choose() {
   const own = $('h-hours').value === 'own';
   if (own && !($('h-from').value && $('h-to').value)) { const e = new Error('Choose when the period starts and ends.'); e.status = 400; throw e; }
-  const f = { database: $('h-db').value, user: $('h-user').value, search: $('h-text').value, outcome: $('h-outcome').value, minimum_ms: $('h-min').value || 0, address: $('h-address').value, host: $('h-host').value, application: $('h-app').value };
+  const f = { database: $('h-db').value, user: $('h-user').value, search: $('h-text').value, outcome: $('h-outcome').value, minimum_ms: $('h-min').value || 0, host: $('h-host').value, application: $('h-app').value };
   if ($('h-session').value !== '') f.session = $('h-session').value;
   if (own) { f.start = new Date($('h-from').value).toISOString(); f.end = new Date($('h-to').value).toISOString(); } else f.hours = $('h-hours').value;
   return f;
@@ -858,7 +858,7 @@ async function drawServer() {
   if (!me) return;
   const v = d.settings, warn = [];
   if (v.control === 'yes') warn.push('Remote control is on. Whoever has the passphrase can create and delete databases over the network, outside the portal and its Audit Log.');
-  if (!['localhost', '127.0.0.1', '::1'].includes(v.listenaddr)) warn.push('Other computers can connect to MonetDB directly. Check that this is meant, and that only the right computers can reach it.');
+  if (!d.local_only) warn.push('Other computers can connect to MonetDB directly. Check that this is meant, and that only the right computers can reach it.');
   if (v.discovery === 'yes') warn.push('Discovery is on, so this server announces its databases on the network.');
   if (!v.snapshotdir) warn.push('There is no folder for snapshots. MonetDB cannot take any, so the portal cannot delete a database either.');
   $('v-warn').replaceChildren(...warn.map((t) => { const r = el('div', undefined, 'row'); r.append(el('b', 'Warning', 'warning'), el('span', t)); return r; }));
