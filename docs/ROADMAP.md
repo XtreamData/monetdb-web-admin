@@ -10,7 +10,7 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | 4. Databases and configuration | 4 of 4 | `██████████` |
 | 5. Storage and table maintenance | 2 of 2 | `██████████` |
 | 6. Alerts and logs | 5 of 5 | `██████████` |
-| 7. Version 1.0 | 2 of 3 | `███████░░░` |
+| 7. Version 1.0 | 2 of 4 | `█████░░░░░` |
 | 8. Snapshots | 0 of 4 | `░░░░░░░░░░` |
 | 9. Later | 0 of 1 | `░░░░░░░░░░` |
 
@@ -81,6 +81,7 @@ Ready for others to install and use.
 - [x] Installation guide and upgrade path ([#33](https://github.com/XtreamData/monetdb-web-admin/issues/33))
 - [ ] Security review ([#35](https://github.com/XtreamData/monetdb-web-admin/issues/35))
 - [x] Decide: licence ([#36](https://github.com/XtreamData/monetdb-web-admin/issues/36))
+- [ ] Docker image to try the portal ([#39](https://github.com/XtreamData/monetdb-web-admin/issues/39))
 
 ## 8. Snapshots
 
