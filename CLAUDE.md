@@ -9,5 +9,6 @@
 - `RELEASE` holds the version number. Raise it with each release, and note it in the commit.
 - Schema changes are new numbered files in `sql/`. Don't edit a file that has been applied.
 - Tests: `python -m unittest discover tests`. On a server with MonetDB, also `tests/live_testdb.py` (`scripts/deploy.sh` runs it too).
+- After a push, wait for both checks on GitHub, Tests and Installation, before telling the owner to update. If a step of the installation changes, change `docs/install.md` too.
 - Text on screens and in documents: plain, short English.
 - Names of pages, in the left panel and as page titles, use title case: "Sessions and Queries", "Audit Log". The order in the panel is the owner's choice.

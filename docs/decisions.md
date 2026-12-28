@@ -60,6 +60,7 @@
 | 2026-12-28 | Detailed logging: one database at a time, at most one hour, and it ends by itself. Never the parts of MonetDB that write whole statements or passwords | They would put passwords in a file |
 | 2026-12-28 | The file with the detailed logging is read on the server with a script, not in the portal | Decided by the owner. It is in the folder of the database, beside the data. A small service as `monetdb` could read it later, together with #37 |
 | 2026-12-28 | Several MonetDB servers in one portal comes after version 1.0. The alert for missed snapshots comes with the snapshot schedule | Decided by the owner, so that version 1.0 does not wait for them |
+| 2026-12-28 | GitHub follows the installation guide on a new, empty server with a real MonetDB, for every change of the portal. It also updates version 0.17.1, goes back, and removes the portal | A mistake in a test that needs a real MonetDB stopped an installation. This finds it before a release |
 | 2026-12-28 | The portal hides all IP addresses and paths of files, for Admins too. It keeps the real values in its database, for example in the audit log | Decided by the owner. One place does it, `app/mask.py`, for every answer, so no page can forget it |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
