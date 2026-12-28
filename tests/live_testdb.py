@@ -27,8 +27,9 @@ def clean():
         cur.execute("DELETE FROM webadmin.query_history WHERE query_owner = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.alerts WHERE alert_key = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.jobs WHERE database_id IN (SELECT database_id FROM webadmin.monitored_databases WHERE database_name = %s)", (NAME,))
-        for table in ("table_sizes", "size_measurements", "maintenance_runs", "standing_rights", "detailed_logging"):
+        for table in ("table_sizes", "size_measurements", "maintenance_runs", "standing_rights"):
             cur.execute(f"DELETE FROM webadmin.{table} WHERE database_id = %s", (NOWHERE,))
+        cur.execute("DELETE FROM webadmin.detailed_logging WHERE started_by = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.monitored_databases WHERE database_name = %s", (NAME,))
         cur.execute("DELETE FROM webadmin.servers WHERE server_name = %s", (NAME,))
 
