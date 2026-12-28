@@ -20,8 +20,9 @@ jobs:
       - uses: actions/checkout@v5
       - name: Passwords for this run only
         run: |
-          echo "ADMIN_PW=$(openssl rand -hex 12)" >> "$GITHUB_ENV"
-          echo "PORTAL_PW=$(openssl rand -hex 12)" >> "$GITHUB_ENV"
+          for name in ADMIN_PW PORTAL_PW; do
+            value=$(openssl rand -hex 12); echo "::add-mask::$value"; echo "$name=$value" >> "$GITHUB_ENV"
+          done
       - name: Install MonetDB
         run: sudo DATA_MOUNT=/ BASE=/srv/monetdb bash scripts/install_monetdb.sh
       - name: Create the databases
@@ -40,16 +41,17 @@ jobs:
         run: |
           name=$(hostname -s); grep -q " $name\$" /etc/hosts || echo "127.0.0.1 $name" | sudo tee -a /etc/hosts
           SMOKE_USER=smoke SMOKE_PASSWORD=$PORTAL_PW python3 tests/smoke_portal.py "https://$name:8443" /etc/monetdb-webadmin/tls/ca.crt "$(cat RELEASE)"
+      - name: Read and empty the file with detailed logging
+        run: |
+          sudo bash /opt/monetdb-web-admin/scripts/trace_file.sh testdb show 20 | cut -c1-200 | tee /tmp/lines
+          grep -q M_DEBUG /tmp/lines
+          sudo bash /opt/monetdb-web-admin/scripts/trace_file.sh testdb empty
+          sudo bash /opt/monetdb-web-admin/scripts/trace_file.sh testdb show | wc -c | grep -qx 0
       - name: Go back to an older version, and return
         run: |
           sudo bash /opt/monetdb-web-admin/scripts/deploy.sh 0.19.1
           grep '^0.19.1 ' /opt/monetdb-web-admin/VERSION
           sudo bash /opt/monetdb-web-admin/scripts/deploy.sh
-      - name: Read and empty the file with detailed logging
-        run: |
-          sudo bash /opt/monetdb-web-admin/scripts/trace_file.sh testdb show 20
-          sudo bash /opt/monetdb-web-admin/scripts/trace_file.sh testdb empty
-          sudo bash /opt/monetdb-web-admin/scripts/trace_file.sh testdb show | wc -c | grep -qx 0
       - name: Make a copy of webadmin
         run: |
           sudo -u monetdb monetdb snapshot create webadmin

@@ -51,4 +51,13 @@ for path in READS:
     if status != 200:
         bad += 1
         print("   ", answer[:300])
+
+# Detailed logging, with a few queries by the portal itself
+status, answer = ask("/api/detailed-logging", {"database": "testdb", "kind": "queries", "minutes": 5})
+for _ in range(3):
+    ask("/api/access?database=testdb")
+stopped, after = ask("/api/detailed-logging/stop", {})
+print("detailed logging", status, stopped)
+if (status, stopped) != (200, 200) or not json.loads(answer)["current"] or json.loads(after)["current"]:
+    sys.exit(f"Detailed logging does not work: {answer[:500]} {after[:500]}")
 sys.exit(1 if bad else 0)
