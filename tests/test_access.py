@@ -124,6 +124,8 @@ class Access(unittest.TestCase):
             names.append(set(re.findall(r"^(?:async )?(?:function|const|let) (\w+)", text, re.M)))
         self.assertGreater(min(map(len, names)), 20)
         self.assertEqual(names[0] & names[1], set())
+        ids = re.findall(r'\bid="([^"]+)"', self.client().get("/").text)
+        self.assertEqual([i for i in set(ids) if ids.count(i) > 1], [])               # nor two parts of the page
         waves = self.client().get("/waves.svg")
         self.assertEqual((waves.status_code, waves.headers["content-type"]), (200, "image/svg+xml"))
 

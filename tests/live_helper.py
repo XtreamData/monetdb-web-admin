@@ -109,6 +109,22 @@ if not facts["ok"] or not {"monet_version", "gdk_mem_maxsize", "max_clients"} <=
     sys.exit(f"The helper cannot tell about testdb: {facts}")
 print(f"The helper knows the version of testdb: {facts['environment']['monet_version']}.")
 
+# Detailed logging. For a second or so, and only the kind with few lines
+def traced():
+    with db.lock(DATABASE):
+        return sorted(r[0] for r in db.run(DATABASE, ("traced",))[0])
+
+
+if traced():
+    print("Detailed logging is on in testdb already, so it is not tried.")
+else:
+    on = h.answer(json.dumps({"do": "trace_on", "database": DATABASE, "kind": "saving", "minutes": 5, "token": "live"}))
+    seen = traced()
+    off = h.answer(json.dumps({"do": "trace_off", "database": DATABASE}))
+    if not on["ok"] or not off["ok"] or seen != ["TM", "WAL"] or traced():
+        sys.exit(f"Detailed logging does not work as expected in testdb: {on} {seen} {off} {traced()}")
+    print("The helper turns detailed logging on and off.")
+
 # Users, roles, schemas and rights. Everything here has a name that begins with zz_live, and is removed again
 ROLE, USER, SCHEMA, PASSWORD = "zz_live_role", "zz_live_user", "zz_live_schema", "zz live " + os.urandom(12).hex()
 

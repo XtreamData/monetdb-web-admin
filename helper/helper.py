@@ -13,10 +13,12 @@ import logging
 import os
 import pwd
 import re
+import signal
 import socket
 import socketserver
 import struct
 import subprocess
+import sys
 import threading
 import time
 
@@ -24,6 +26,7 @@ import pymonetdb
 
 import access
 import server_log
+import tracing
 from access import LOGIN, Refused
 
 log = logging.getLogger("webadmin.helper")
@@ -96,6 +99,7 @@ SQL = {
     "add_rights": 'GRANT "sysadmin" TO "webadmin_helper"',
     "about": "SELECT name, value FROM sys.environment WHERE name IN ('monet_version', 'monet_release', 'revision', 'gdk_mem_maxsize', 'max_clients', 'gdk_nr_threads')",
     **access.SQL,                             # users, roles, schemas and rights
+    **tracing.SQL,                            # detailed logging
 }
 STATUS_COMMAND = ["monetdb", "status", "-l"]
 # Every command for a whole database. Its name always comes last: without a name, some of these change all databases
@@ -568,6 +572,7 @@ class QueryLog:
 
 
 databases = Databases()
+traces = tracing.Tracing(databases, os.environ.get("WEBADMIN_DATA_DIR", DBFARM))
 
 
 def do_status(_):
@@ -1091,6 +1096,24 @@ def do_about(request):
         "views": sum(int(n) for _, kind, n in tables if kind == 1), "functions": sum(int(n) for _, n in routines), "users": len(users)}}
 
 
+def do_trace_on(request):
+    kind, minutes, token = (request.get(k) for k in ("kind", "minutes", "token"))
+    if not isinstance(kind, str) or kind not in tracing.KINDS or type(minutes) is not int or minutes not in tracing.MINUTES or not isinstance(token, str) or not 0 < len(token) <= 64:
+        raise Refused("invalid", "The request is not complete.")
+    traces.on(request.get("database"), kind, minutes, token)
+    return {}
+
+
+def do_trace_off(request):
+    """Also for a database where this helper does not know of any, because it may have been restarted."""
+    name = request.get("database")
+    if traces.active and traces.active["database"] == name:
+        traces.off("user")
+    else:
+        traces.reset(name)
+    return {}
+
+
 # Everything the portal can ask for
 ACTIONS = {"status": do_status, "server": do_server, "storage": do_storage, "columns": do_columns, "texts": do_texts,
            "analyze": maintain("analyze"), "vacuum": maintain("vacuum"), "activity": do_activity,
@@ -1100,7 +1123,8 @@ ACTIONS = {"status": do_status, "server": do_server, "storage": do_storage, "col
            "access_create_user": manage(access.create_user, hashed), "access_delete_user": manage(access.delete_user), "access_new_password": do_new_password,
            "access_create_role": manage(access.create_role), "access_delete_role": manage(access.delete_role),
            "access_create_schema": manage(access.create_schema), "access_delete_schema": manage(access.delete_schema),
-           "about": do_about, "history": do_history, "history_off": do_history_off,
+           "about": do_about, "trace_on": do_trace_on, "trace_off": do_trace_off, "trace_state": lambda request: traces.state(),
+           "history": do_history, "history_off": do_history_off,
            **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},
            "create": do_create, "delete": do_delete, "settings": do_settings, "change_settings": do_change_settings}
 
@@ -1147,8 +1171,14 @@ def main():
     with Server(SOCKET, Handler) as server:
         server.portal_uid = pwd.getpwnam(PORTAL_ACCOUNT).pw_uid
         threading.Thread(target=databases.keep_reading, name="query log", daemon=True).start()
+        threading.Thread(target=traces.watch, name="detailed logging", daemon=True).start()
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         log.info("ready")
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        finally:                              # nobody would end it
+            with contextlib.suppress(Exception):
+                traces.off("helper")
 
 
 if __name__ == "__main__":

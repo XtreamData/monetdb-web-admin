@@ -22,6 +22,7 @@ import alerts as al
 import auth as a
 import collector as c
 import database_users as du
+import detailed
 import details
 import helper_client
 import history as h
@@ -51,6 +52,7 @@ upkeeping = maintenance.Maintenance(collector, table_sizes, lambda user, action,
                                     auth.note(a.entry(user, action, outcome, detail[:4000], error, address)))
 access_rights = du.Access(collector, lambda user, outcome, detail, error:
                               auth.note(a.entry(user, "give_new_rights", outcome, detail, error)))
+detailed_logging = detailed.Detailed(lambda user, action, detail: auth.note(a.entry(user, action, detail=detail)))
 
 alert_mail = mail.AlertMail(alerts, f"https://{HOSTS[0]}:{PORT}/#alerts")
 
@@ -64,6 +66,7 @@ def every_minute():
         table_sizes.every_minute()
         upkeeping.every_minute()
         access_rights.every_minute()
+        detailed_logging.every_minute()
 
 
 collector.after_flush = every_minute
@@ -495,6 +498,59 @@ def server_log(show: Literal["useful", "errors", "starts", "all"] = "useful", so
     hours = LOG_PERIODS[period]
     since = (c.utcnow() - dt.timedelta(hours=hours)).isoformat() if hours else None
     return ask_helper("server_log", show=show, source=source, text=text.strip(), since=since, before=before)
+
+
+class DetailedLogging(Body):
+    database: str = Field(max_length=255)
+    kind: Literal["queries", "saving", "files", "loading"]
+    minutes: Literal[5, 15, 30, 60]
+
+
+def detailed_logging_state():
+    try:
+        d = detailed_logging.show()
+    except Exception:
+        log.exception("cannot read about detailed logging")
+        raise HTTPException(503, "The portal's database is not reachable, so this cannot be shown or turned on now.") from None
+    now = d["current"]
+    if now:
+        ends = now["started"] + dt.timedelta(minutes=now["minutes"])
+        d["current"] = {**{k: now[k] for k in ("database", "kind", "minutes", "by")}, "started": iso(now["started"]), "ends": iso(ends),
+                        "left": max(0, round((ends - c.utcnow()).total_seconds()))}
+    d["last"] = [{**r, "started": iso(r["started"]), "ended": iso(r["ended"])} for r in d["last"]]
+    return d
+
+
+@app.get("/api/detailed-logging")
+def show_detailed_logging(_=Depends(admin)):
+    return detailed_logging_state()
+
+
+@app.post("/api/detailed-logging")
+def start_detailed_logging(body: DetailedLogging, request: Request, me=Depends(admin)):
+    what = f"{body.database}: {detailed.KINDS[body.kind]}, for {body.minutes} minutes"
+    try:
+        detailed_logging.start(body.database, body.kind, body.minutes, me["user_name"])
+    except helper_client.HelperError as e:
+        auth.note(a.entry(me["user_name"], "detailed_logging_on", "failed", what, str(e), address(request)))
+        raise HTTPException(HELPER_STATUS.get(e.code, 503), str(e)) from None
+    except Exception:
+        log.exception("cannot turn on detailed logging")
+        raise HTTPException(503, "The portal's database is not reachable, so detailed logging was not turned on.") from None
+    auth.note(a.entry(me["user_name"], "detailed_logging_on", detail=what, address=address(request)))
+    return detailed_logging_state()
+
+
+@app.post("/api/detailed-logging/stop")
+def stop_detailed_logging(me=Depends(admin)):
+    try:
+        detailed_logging.stop(me["user_name"])
+    except helper_client.HelperError as e:
+        raise HTTPException(HELPER_STATUS.get(e.code, 503), str(e)) from None
+    except Exception:
+        log.exception("cannot store the end of detailed logging")
+        raise HTTPException(503, "The portal's database is not reachable. The helper still ends it when the time is over.") from None
+    return detailed_logging_state()
 
 
 # --- readings (Viewer and Admin) -----------------------------------------------------------

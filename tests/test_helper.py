@@ -94,6 +94,8 @@ class Helper(unittest.TestCase):
                                           "database_start", "database_stop", "database_lock", "database_release",
                                           "settings", "change_settings", "create",
                                           "database_kill", "delete", "server", "storage", "columns", "texts", "analyze", "vacuum", "server_log", "about",
+                                          # decided for 0.20.0: detailed logging, always with a time limit
+                                          "trace_on", "trace_off", "trace_state",
                                           # decided for 0.18.0: users, roles, schemas and rights of the databases
                                           "access", "access_rights", "access_change_rights", "access_made", "access_give_new", "access_change_roles", "access_create_user",
                                           "access_delete_user", "access_new_password", "access_create_role", "access_delete_role", "access_create_schema", "access_delete_schema"})
@@ -102,7 +104,7 @@ class Helper(unittest.TestCase):
                                                     ["monetdb", "destroy", "-f"], ["monetdb", "snapshot", "create"], ["monetdb", "snapshot", "list"]])
         self.assertEqual(set(h.DATABASE_ACTIONS), {"start", "stop", "kill", "lock", "release"})
         self.assertEqual(set(h.SETTINGS), {"memmaxsize", "nclients", "nthreads", "ncopyintothreads", "idletimeout", "readonly"})
-        self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items() if k not in h.access.SQL},
+        self.assertEqual({k: re.split(r"[ (]", v)[0] for k, v in h.SQL.items() if k not in h.access.SQL and k not in h.tracing.SQL},
                          {"role": "SET", "plan": "SET", "recent": "SELECT", "queue": "SELECT", "sessions": "SELECT", "pause": "CALL", "resume": "CALL", "stop": "CALL",
                           "log_on": "CALL", "log_off": "CALL", "log_empty": "CALL", "log_texts": "SELECT", "log_calls": "SELECT",
                           "sizes": "SELECT", "columns": "SELECT", "deleted": "SELECT", "analyze": "CALL", "vacuum": "CALL", "kept": "SELECT", "first_password": "ALTER", "add_login": "CREATE", "add_rights": "GRANT", "about": "SELECT"})
@@ -117,7 +119,7 @@ class Helper(unittest.TestCase):
         self.assertEqual([h.SQL["role"], h.SQL["plan"]], ["SET ROLE sysadmin", "SET optimizer = 'minimal_pipe'"])
         self.assertEqual([h.SQL[k] for k in ("log_on", "log_off", "log_empty")],
                          ["CALL sys.querylog_enable(%s)", "CALL sys.querylog_disable()", "CALL sys.querylog_empty()"])
-        self.assertEqual({v.split(" FROM ")[1] for k, v in h.SQL.items() if v.startswith("SELECT") and k not in h.access.SQL and k not in ("sizes", "columns", "deleted", "kept", "about")},
+        self.assertEqual({v.split(" FROM ")[1] for k, v in h.SQL.items() if v.startswith("SELECT") and k not in h.access.SQL and k not in h.tracing.SQL and k not in ("sizes", "columns", "deleted", "kept", "about")},
                          {"sys.queue('ALL') AS q LEFT JOIN sys.sessions AS s ON q.sessionid = s.sessionid AND q.username = s.username",
                           "sys.queue('ALL')", "sys.sessions", "sys.querylog_catalog", "sys.querylog_calls"})
         self.assertEqual(h.STATUS_COMMAND, ["monetdb", "status", "-l"])

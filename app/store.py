@@ -290,6 +290,31 @@ def maintenance_runs(database_id, before, limit):
         return [dict(zip(keys, r)) for r in cur.fetchall()]
 
 
+def detailed_logging(limit):
+    """The latest first. What is on now has no end."""
+    with transaction() as cur:
+        cur.execute("SELECT token, database_name, what_kind, minutes, started_at, started_by, ended_at, end_reason FROM webadmin.detailed_logging"
+                    f" ORDER BY CASE WHEN ended_at IS NULL THEN 0 ELSE 1 END, started_at DESC LIMIT {int(limit)}")
+        return [dict(zip(("token", "database", "kind", "minutes", "started", "by", "ended", "why"), r)) for r in cur.fetchall()]
+
+
+def add_detailed_logging(r):
+    with transaction() as cur:
+        cur.execute("INSERT INTO webadmin.detailed_logging (token, database_name, what_kind, minutes, started_at, started_by) VALUES (%s, %s, %s, %s, %s, %s)",
+                    (r["token"], r["database"], r["kind"], r["minutes"], r["started"], r["by"]))
+
+
+def end_detailed_logging(token, when, why):
+    with transaction() as cur:
+        cur.execute("UPDATE webadmin.detailed_logging SET ended_at = %s, end_reason = %s WHERE token = %s", (when, why[:300], token))
+
+
+def remove_detailed_logging(token):
+    """It was never on."""
+    with transaction() as cur:
+        cur.execute("DELETE FROM webadmin.detailed_logging WHERE token = %s", (token,))
+
+
 def query_log_rules():
     with transaction() as cur:
         cur.execute("SELECT database_name, is_enabled, minimum_ms FROM webadmin.query_log_rules")

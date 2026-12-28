@@ -34,7 +34,7 @@ flowchart LR
 
 The portal must see and stop other people's queries, but must never read or change the data in their tables. MonetDB cannot give a login the first without the second: its `sysadmin` role allows everything, and it has no read-only transactions. So the powerful login is kept away from the portal.
 
-1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, turn its maintenance mode on and off, and change six of its settings, but never of `webadmin`. It can also create a database, kill one, and delete one after it made a snapshot. It reads the settings of the MonetDB server, without the passphrase, and cannot change them. It also reads the names, types, row counts and sizes of tables and columns, but not what is in them. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It manages the users, roles, schemas and rights of a database. It reads the version and a few limits of a database, and counts its tables, for the page About. It accepts no SQL.
+1. **A separate helper holds the login.** The portal can ask it for a few things only: database status, the list of queries and sessions, to pause, resume or stop one query, and to use MonetDB's own log of finished queries (turn on, read, empty, turn off). It can start and stop a database, turn its maintenance mode on and off, and change six of its settings, but never of `webadmin`. It can also create a database, kill one, and delete one after it made a snapshot. It reads the settings of the MonetDB server, without the passphrase, and cannot change them. It also reads the names, types, row counts and sizes of tables and columns, but not what is in them. It also reads error messages from MonetDB's server log, for the databases whose queries are collected. It manages the users, roles, schemas and rights of a database. It turns detailed logging on and off. It reads the version and a few limits of a database, and counts its tables, for the page About. It accepts no SQL.
 2. **Separate Linux accounts.** The portal runs as `webadmin`, the helper as `webadmin-helper`. The portal cannot read the helper's password, change any program code, or use the `monetdb` command. Nobody can sign in with these accounts.
 3. **A test guards the list.** [`tests/test_helper.py`](../tests/test_helper.py) fails if the helper gets a new action or statement. That needs a decision first.
 4. **Passwords in query texts are hidden** before they leave the helper. The queries of the portal's own database are never shown. This looks for words such as "password" and cannot recognise every secret.
@@ -129,6 +129,20 @@ Only Admins see the page Database Users. An Admin chooses a database first, beca
 - **Protected:** `monetdb`, `.snapshot`, `webadmin_helper`, `portal`, the roles `public` and `sysadmin`, and MonetDB's own schemas.
 
 **Never delete the login `webadmin_helper`.** `DROP USER` in MonetDB also deletes every user that this user created, and all users made in the portal are created by `webadmin_helper`. Before the portal deletes a user, it shows who would go too. Roles and rights belong to the role `sysadmin`, so they do not depend on one login.
+
+## Detailed logging
+
+On the page Server Log, an Admin can turn on MonetDB's own detailed logging in one database, for 5, 15, 30 or 60 minutes. MonetDB writes the lines to `mdbtrace.log` in the folder of the database, not to the server log. The portal and the helper cannot open that folder. [`scripts/trace_file.sh`](../scripts/trace_file.sh) shows or empties the file on the server.
+
+| Choice | Parts of MonetDB |
+|---|---|
+| Slow queries | `ALGO`, `ACCELERATOR`, level debug |
+| Saving changes | `WAL`, `TM`, level info |
+| Files and memory | `IO`, `HEAP`, level debug |
+| Loading data | `MAL_SERVER`, level debug |
+
+- **It always ends.** The helper looks every 5 seconds, and turns it off after the chosen time, when less than 10% of the data disk is free, or when 5 GB more of it is used. If the helper restarts, the portal finds in `detailed_logging` what was on, and turns it off within a minute. If MonetDB restarts, it is off by itself.
+- **Not offered:** `SQL_EXECUTION` writes whole statements, also with passwords. `LOADER` writes ODBC passwords and data.
 
 ## Things to know about MonetDB
 

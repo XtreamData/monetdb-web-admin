@@ -361,6 +361,7 @@ $('signin-form').addEventListener('submit', () => showPassword(false), true);
 function showSignIn(why) {
   showPassword(false);
   $('b-body').hidden = true; ['b-portal', 'b-monetdb', 'b-server', 'b-rows'].forEach((id) => $(id).replaceChildren());
+  detailNow = null; detailTurn++; $('x-rows').replaceChildren(); $('x-db').replaceChildren(); $('x-about').textContent = $('x-show').textContent = $('x-empty').textContent = ''; $('x-title').textContent = 'Detailed logging';
   closeNew(); forgetAccess(); foldUsers(false); me = null; nowData = null; upkeep = null; going = null; beginning = needFresh = loadingRuns = false; ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
   ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret', 't-db', 't-tiles', 't-y', 't-days', 't-x', 't-rows', 't-cols', 'w-db', 'w-schema', 'w-table', 'w-turns', 'w-rows', 'l-from', 'l-rows', 'l-file', 'l-hidden', 'e-pass', 'e-last'].forEach((id) => $(id).replaceChildren()); $('e-form').reset(); $('l-form').reset(); $('l-more').hidden = true; logBefore = null;
@@ -542,7 +543,7 @@ form('user-form', 'user-err', async () => {
   $('user-form').reset(); showSecret(d); await drawUsers();
 });
 
-const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add portal user', change_user: 'Change portal user', reset_password: 'New portal password', create_database_user: 'Create user', delete_database_user: 'Delete user', database_user_password: 'New password', change_database_roles: 'Change roles', change_rights: 'Change rights', give_new_rights: 'Rights on new tables', create_role: 'Create role', delete_role: 'Delete role', create_schema: 'Create schema', delete_schema: 'Delete schema', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', update_statistics: 'Update statistics', clean_up_texts: 'Clean up texts', stop_table_maintenance: 'Stop table maintenance', change_maintenance_schedule: 'Maintenance schedule', change_email: 'Email for alerts', send_test_email: 'Send test email', refused: 'Refused' };
+const ACTIONS = { pause_query: 'Pause query', resume_query: 'Resume query', stop_query: 'Stop query', sign_in: 'Sign in', sign_out: 'Sign out', change_password: 'Change password', create_user: 'Add portal user', change_user: 'Change portal user', reset_password: 'New portal password', create_database_user: 'Create user', delete_database_user: 'Delete user', database_user_password: 'New password', change_database_roles: 'Change roles', change_rights: 'Change rights', give_new_rights: 'Rights on new tables', create_role: 'Create role', delete_role: 'Delete role', create_schema: 'Create schema', delete_schema: 'Delete schema', detailed_logging_on: 'Detailed logging on', detailed_logging_off: 'Detailed logging off', change_setting: 'Change setting', change_query_log: 'Change collecting', change_alert_rule: 'Alert rule', start_database: 'Start database', stop_database: 'Stop database', start_maintenance: 'Start maintenance', end_maintenance: 'End maintenance', change_database_settings: 'Database settings', create_database: 'Create database', kill_database: 'Kill database', delete_database: 'Delete database', update_statistics: 'Update statistics', clean_up_texts: 'Clean up texts', stop_table_maintenance: 'Stop table maintenance', change_maintenance_schedule: 'Maintenance schedule', change_email: 'Email for alerts', send_test_email: 'Send test email', refused: 'Refused' };
 let auditLast = null;
 // --- Storage. Sizes come from the last nightly measurement, columns from the database itself
 let stored = null, storageAsk = 0, columnAsk = 0, chosenTable = null;
@@ -770,6 +771,42 @@ async function drawAudit(fresh) {
 form('audit-form', 'audit-err', () => drawAudit(true));
 $('audit-more').addEventListener('click', () => drawAudit(false));
 
+// --- MonetDB's detailed logging, the second tab of Server Log
+const LOOK_FOR = { queries: 'Slow queries', saving: 'Saving changes', files: 'Files and memory', loading: 'Loading data' };
+const END_WHY = { time: 'Ended by itself', disk: 'Ended, the data disk was filling up', database: 'Ended, the database stopped or restarted', helper: 'Ended, the portal restarted' };
+let detailTab = false, detailNow = null, detailTurn = 0, detailBusy = false;
+async function drawDetail() {
+  const turn = ++detailTurn; let d;
+  try { d = await api('/api/detailed-logging'); } catch (e) { if (me && turn === detailTurn) message('x-err', e.status ? e.message : 'The portal service is not answering.'); return; }
+  if (me && turn === detailTurn && !detailBusy) { message('x-err', d.problem || ''); showDetail(d); }
+}
+function showDetail(d) {
+  const now = detailNow = d.current;
+  if (now) {
+    if (![...$('x-db').options].some((o) => o.value === now.database)) $('x-db').append(...options([[now.database, now.database]]));
+    $('x-db').value = now.database; $('x-minutes').value = String(now.minutes); document.querySelector('[name=x-kind][value=' + now.kind + ']').checked = true;
+  }
+  $('x-title').textContent = now ? 'Detailed logging is on in ' + now.database : 'Detailed logging is off';
+  $('x-about').textContent = now ? LOOK_FOR[now.kind] + '. Turned on by ' + now.by + '. It ends by itself ' + (now.left < 60 ? 'within a minute.' : 'in ' + Math.round(now.left / 60) + (Math.round(now.left / 60) === 1 ? ' minute.' : ' minutes.')) : 'Turn it on while you look into a problem. It slows the database down a little, or a lot with many lines.';
+  $('x-bar').hidden = $('x-stop').hidden = !now; if (now) $('x-bar').firstElementChild.style.width = 100 - 100 * now.left / (60 * now.minutes) + '%';
+  $('x-go').hidden = $('x-fields').disabled = !!now; $('x-go').disabled = !$('x-db').value; $('x-stop').disabled = false; showTraceName();
+  const took = (r) => { const m = Math.round((new Date(r.ended) - new Date(r.started)) / 60000); return m < 1 ? 'Less than a minute' : m + (m === 1 ? ' minute' : ' minutes'); };
+  fill('x-rows', d.last, 6, 'It was not used yet.', (r) => [when(r.started), r.database, LOOK_FOR[r.kind] || r.kind, took(r), r.by, r.why.startsWith('user:') ? 'Stopped by ' + r.why.slice(5) : END_WHY[r.why] || r.why]);
+}
+function showTraceName() { const n = $('x-db').value || 'DATABASE'; $('x-show').textContent = 'sudo bash scripts/trace_file.sh ' + n + ' show'; $('x-empty').textContent = 'sudo bash scripts/trace_file.sh ' + n + ' empty'; }
+async function changeDetail(path, body) {
+  detailBusy = true; $('x-go').disabled = $('x-stop').disabled = true; message('x-err', ''); let d;
+  try { d = await api(path, 'POST', body); } catch (e) { detailBusy = false; await drawDetail(); if (me) message('x-err', e.status ? e.message : 'The portal service is not answering.'); return; }
+  detailBusy = false; detailTurn++; if (me) showDetail(d);
+}
+$('x-form').addEventListener('submit', (e) => { e.preventDefault(); if (!detailNow) changeDetail('/api/detailed-logging', { database: $('x-db').value, kind: document.querySelector('[name=x-kind]:checked').value, minutes: Number($('x-minutes').value) }); });
+$('x-stop').addEventListener('click', () => changeDetail('/api/detailed-logging/stop', {})); $('x-db').addEventListener('change', showTraceName);
+document.querySelectorAll('#l-tabs button').forEach((b) => b.addEventListener('click', () => {
+  detailTab = b.dataset.tab === 'detail'; document.querySelectorAll('#l-tabs button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  $('l-log').hidden = detailTab; $('l-detail').hidden = !detailTab; openLog();
+}));
+setInterval(() => { if (me && !me.must_change_password && !document.hidden && page() === 'serverlog' && detailTab && detailNow && !detailBusy) drawDetail(); }, 5000);
+
 // --- MonetDB's server log
 const KINDS = { error: ['Error', 'critical'], start: ['Start or stop', 'blue'], other: ['Information', ''], routine: ['Routine', ''] };
 let logBefore = null, logAsk = 0, routineLeft = 0;
@@ -778,7 +815,9 @@ async function openLog() {
   const pick = $('l-from'), was = pick.value, names = (nowData.databases || []).map((d) => d.name);
   // A database can have any name, so the choices have their own values in front of it
   pick.replaceChildren(...options([['*', 'All'], ['s', 'MonetDB service'], ...names.map((n) => ['d' + n, n])])); if ([...pick.options].some((o) => o.value === was)) pick.value = was;
-  await drawLog(true);
+  const db = $('x-db'), had = db.value, usable = (nowData.databases || []).filter((d) => d.name !== 'webadmin' && d.state === 'running' && !d.maintenance).map((d) => d.name);
+  db.replaceChildren(...options(usable.map((n) => [n, n]))); if (usable.includes(had)) db.value = had;
+  await (detailTab ? drawDetail() : drawLog(true));
 }
 async function drawLog(fresh) {
   const turn = ++logAsk, from = $('l-from').value || '*', q = new URLSearchParams({ show: $('l-show').value, period: $('l-period').value, text: $('l-text').value });
@@ -805,7 +844,7 @@ async function drawLog(fresh) {
 ['l-show', 'l-from', 'l-period'].forEach((id) => $(id).addEventListener('change', () => drawLog(true)));
 let typing = 0; $('l-text').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { if (me) drawLog(true); }, 400); });
 $('l-form').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(typing); drawLog(true); });
-$('l-again').addEventListener('click', () => drawLog(true)); $('l-more').addEventListener('click', () => drawLog(false));
+$('l-again').addEventListener('click', () => detailTab ? drawDetail() : drawLog(true)); $('l-more').addEventListener('click', () => drawLog(false));
 
 // --- Email for alerts
 const SAFE = 'Emails and the password are encrypted on their way to the mail server.';

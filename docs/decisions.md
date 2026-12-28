@@ -57,6 +57,8 @@
 | 2026-12-28 | The selected item in the panel is `#14194D` with a thin blue line, and not bold. The sign-in page has dark grey waves in place of the dots | Decided by the owner. The bright blue was too strong |
 | 2026-12-28 | A page About is the last one in the panel, also for Viewers. It says that this is a prototype, links to this repository, and shows versions and details of MonetDB, the server and each database. For this the helper reads a few values of `sys.environment` and counts tables, without names | Asked by the owner |
 | 2026-12-28 | The helper may turn MonetDB's detailed logging on and off. Admins only, and always with a time limit | Decided by the owner |
+| 2026-12-28 | Detailed logging: one database at a time, at most one hour, and it ends by itself. Never the parts of MonetDB that write whole statements or passwords | They would put passwords in a file |
+| 2026-12-28 | The file with the detailed logging is read on the server with a script, not in the portal | Decided by the owner. It is in the folder of the database, beside the data. A small service as `monetdb` could read it later, together with #37 |
 | 2026-12-28 | Several MonetDB servers in one portal comes after version 1.0. The alert for missed snapshots comes with the snapshot schedule | Decided by the owner, so that version 1.0 does not wait for them |
 | 2026-12-28 | The portal hides all IP addresses and paths of files, for Admins too. It keeps the real values in its database, for example in the audit log | Decided by the owner. One place does it, `app/mask.py`, for every answer, so no page can forget it |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
