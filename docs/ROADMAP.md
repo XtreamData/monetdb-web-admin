@@ -9,9 +9,10 @@ Made from the [milestones on GitHub](https://github.com/XtreamData/monetdb-web-a
 | 3. Queries and sessions | 6 of 6 | `██████████` |
 | 4. Databases and configuration | 4 of 4 | `██████████` |
 | 5. Storage and table maintenance | 2 of 2 | `██████████` |
-| 6. Alerts and logs | 3 of 5 | `██████░░░░` |
-| 7. Version 1.0 | 1 of 4 | `██░░░░░░░░` |
+| 6. Alerts and logs | 4 of 5 | `████████░░` |
+| 7. Version 1.0 | 1 of 3 | `███░░░░░░░` |
 | 8. Snapshots | 0 of 4 | `░░░░░░░░░░` |
+| 9. Later | 0 of 1 | `░░░░░░░░░░` |
 
 ## 1. Foundation
 
@@ -67,7 +68,7 @@ Know where space goes, and keep tables in good shape.
 
 Hear about problems early and find the cause.
 
-- [ ] Alert rules ([#29](https://github.com/XtreamData/monetdb-web-admin/issues/29))
+- [x] Alert rules ([#29](https://github.com/XtreamData/monetdb-web-admin/issues/29))
 - [x] Send alerts ([#30](https://github.com/XtreamData/monetdb-web-admin/issues/30))
 - [x] Server log ([#31](https://github.com/XtreamData/monetdb-web-admin/issues/31))
 - [ ] Trace levels ([#32](https://github.com/XtreamData/monetdb-web-admin/issues/32))
@@ -78,7 +79,6 @@ Hear about problems early and find the cause.
 Ready for others to install and use.
 
 - [ ] Installation guide and upgrade path ([#33](https://github.com/XtreamData/monetdb-web-admin/issues/33))
-- [ ] Several MonetDB servers ([#34](https://github.com/XtreamData/monetdb-web-admin/issues/34))
 - [ ] Security review ([#35](https://github.com/XtreamData/monetdb-web-admin/issues/35))
 - [x] Decide: licence ([#36](https://github.com/XtreamData/monetdb-web-admin/issues/36))
 
@@ -90,3 +90,9 @@ Take, schedule, copy and restore snapshots. Comes after the other milestones, de
 - [ ] Snapshot schedule and how many to keep ([#27](https://github.com/XtreamData/monetdb-web-admin/issues/27))
 - [ ] Copy snapshots to another disk or machine ([#28](https://github.com/XtreamData/monetdb-web-admin/issues/28))
 - [ ] Choose the snapshot folder in Settings ([#37](https://github.com/XtreamData/monetdb-web-admin/issues/37))
+
+## 9. Later
+
+After version 1.0.
+
+- [ ] Several MonetDB servers ([#34](https://github.com/XtreamData/monetdb-web-admin/issues/34))

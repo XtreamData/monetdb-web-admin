@@ -56,6 +56,8 @@
 | 2026-12-28 | Users folds out in the panel into Portal and Database. The pages are Portal Users and Database Users | Decided by the owner |
 | 2026-12-28 | The selected item in the panel is `#14194D` with a thin blue line, and not bold. The sign-in page has dark grey waves in place of the dots | Decided by the owner. The bright blue was too strong |
 | 2026-12-28 | A page About is the last one in the panel, also for Viewers. It says that this is a prototype, links to this repository, and shows versions and details of MonetDB, the server and each database. For this the helper reads a few values of `sys.environment` and counts tables, without names | Asked by the owner |
+| 2026-12-28 | The helper may turn MonetDB's detailed logging on and off. Admins only, and always with a time limit | Decided by the owner |
+| 2026-12-28 | Several MonetDB servers in one portal comes after version 1.0. The alert for missed snapshots comes with the snapshot schedule | Decided by the owner, so that version 1.0 does not wait for them |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 
