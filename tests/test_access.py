@@ -1,5 +1,6 @@
 """Sign-in, roles, users and settings, with a stand-in for the database."""
 import os
+import re
 import sys
 import threading
 import time
@@ -114,6 +115,17 @@ class Access(unittest.TestCase):
         logo = self.client().get("/logo.svg")
         self.assertEqual((logo.status_code, logo.headers["content-type"]), (200, "image/svg+xml"))
         self.assertIn("img-src 'self'", logo.headers["content-security-policy"])
+
+    def test_the_two_page_scripts_share_no_names(self):
+        """They share one space of names. A function with the same name would silently replace the other."""
+        names = []
+        for script in ("app.js", "access.js"):
+            text = self.client().get("/" + script).text
+            names.append(set(re.findall(r"^(?:async )?(?:function|const|let) (\w+)", text, re.M)))
+        self.assertGreater(min(map(len, names)), 20)
+        self.assertEqual(names[0] & names[1], set())
+        waves = self.client().get("/waves.svg")
+        self.assertEqual((waves.status_code, waves.headers["content-type"]), (200, "image/svg+xml"))
 
     def test_viewer_can_only_look(self):
         t, own = self.client("vic"), {"/api/signin", "/api/signout", "/api/me/password"}

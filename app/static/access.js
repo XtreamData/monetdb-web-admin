@@ -35,9 +35,9 @@ async function loadAccess(keep, said) {
   acc = { ...accEmpty(db), tab: old.tab, kind: old.kind, schema: old.schema, data: d };
   showAccess(); if (said) message('u-ok', said);
   const free = d[acc.tab].filter((x) => !x.protected);
-  await choose(free.some((x) => x.name === keep) ? keep : free.length ? free[0].name : null);
+  await chooseAccess(free.some((x) => x.name === keep) ? keep : free.length ? free[0].name : null);
 }
-async function choose(name) {
+async function chooseAccess(name) {
   acc.who = name; const one = name && accOne();
   if (one && acc.tab === 'users') { acc.roles = new Set(one.roles); acc.start = one.default || ''; }
   drawAccess();
@@ -95,7 +95,7 @@ function drawAccess() {
   $('u-rows').replaceChildren(...d[acc.tab].map((x) => {
     const tr = el('tr', undefined, x.name === acc.who ? 'on' : ''), h = el('th', x.name), td = el('td'); h.scope = 'row'; tr.append(h, ...cells(x).map((t) => el('td', t)), td);
     if (x.protected) td.append(el('span', 'Protected', 'quiet'));
-    else { const b = el('button', x.name === acc.who ? 'Chosen' : 'Choose', 'btn'); b.type = 'button'; b.setAttribute('aria-label', (x.name === acc.who ? 'Chosen: ' : 'Choose ') + x.name); b.setAttribute('aria-pressed', String(x.name === acc.who)); b.addEventListener('click', () => { if (x.name !== acc.who) leave(() => { message('u-err', ''); message('u-ok', ''); choose(x.name); }); }); td.append(b); }
+    else { const b = el('button', x.name === acc.who ? 'Chosen' : 'Choose', 'btn'); b.type = 'button'; b.setAttribute('aria-label', (x.name === acc.who ? 'Chosen: ' : 'Choose ') + x.name); b.setAttribute('aria-pressed', String(x.name === acc.who)); b.addEventListener('click', () => { if (x.name !== acc.who) leave(() => { message('u-err', ''); message('u-ok', ''); chooseAccess(x.name); }); }); td.append(b); }
     return tr;
   }));
   $('u-one').hidden = !one; $('u-none').hidden = !!one; $('u-none').textContent = { users: 'Only MonetDB\'s and the portal\'s own users are here. Make the first one with New User.', roles: 'There are no roles of your own yet. A role holds rights for many users at once.', schemas: 'There are no schemas of your own yet.' }[acc.tab];

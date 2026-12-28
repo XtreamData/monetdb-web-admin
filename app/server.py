@@ -1135,6 +1135,11 @@ def logo():
     return FileResponse(os.path.join(HERE, "static", "logo.svg"), media_type="image/svg+xml")
 
 
+@app.get("/waves.svg")
+def waves():
+    return FileResponse(os.path.join(HERE, "static", "waves.svg"), media_type="image/svg+xml")
+
+
 @app.get("/access.js")
 def access_script():
     return FileResponse(os.path.join(HERE, "static", "access.js"), media_type="text/javascript")
