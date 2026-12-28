@@ -2,7 +2,7 @@
 
 A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases: queries, sessions, system resources, storage, backups and settings.
 
-**Status: early development.** People can sign in from any browser on your network and look at the server and its databases. The portal cannot read or change the data in your tables, see [the safety net](docs/architecture.md#the-safety-net). More detailed logging for a limited time comes next.
+**Status: prototype.** It is not a finished product and comes without any warranty. People can sign in from any browser on your network and look at the server and its databases. The portal cannot read or change the data in your tables, see [the safety net](docs/architecture.md#the-safety-net). More detailed logging for a limited time comes next.
 
 ![Overview screen with sample data](docs/images/portal-overview.png)
 
@@ -21,6 +21,7 @@ A web portal to monitor and manage [MonetDB](https://www.monetdb.org) databases:
 - **Sign-in with two roles:** Admin (DBA) can look and act, Viewer (DevOps) can only look
 - **Database Users:** Admins can manage the users, roles, schemas and rights of a database, also for tables that are made later
 - **Portal users, audit log and settings,** for Admins
+- **About:** versions and details of the portal, MonetDB, the server and each database
 
 What comes next is in the [roadmap](docs/ROADMAP.md).
 

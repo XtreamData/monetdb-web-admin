@@ -55,6 +55,7 @@
 | 2026-12-28 | A new password for a database user also needs the password of `monetdb`, which the portal does not keep | MonetDB lets only that user set the password of someone else |
 | 2026-12-28 | Users folds out in the panel into Portal and Database. The pages are Portal Users and Database Users | Decided by the owner |
 | 2026-12-28 | The selected item in the panel is `#14194D` with a thin blue line, and not bold. The sign-in page has dark grey waves in place of the dots | Decided by the owner. The bright blue was too strong |
+| 2026-12-28 | A page About is the last one in the panel, also for Viewers. It says that this is a prototype, links to this repository, and shows versions and details of MonetDB, the server and each database. For this the helper reads a few values of `sys.environment` and counts tables, without names | Asked by the owner |
 | 2026-12-25 | Snapshot features come after all other milestones, as milestone 8 | Decided by the owner |
 | 2026-12-24 | Alerts for long queries and disk space come before managing databases | One heavy query filled the disk and slowed the whole server |
 

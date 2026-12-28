@@ -104,6 +104,11 @@ if not before or cur.fetchall() != before:
     sys.exit("A table in testdb is not the same after maintenance.")
 print("The helper updates statistics and cleans up texts, and the table stays the same.")
 
+facts = h.answer(json.dumps({"do": "about", "database": DATABASE}))
+if not facts["ok"] or not {"monet_version", "gdk_mem_maxsize", "max_clients"} <= set(facts["environment"]) or facts["counts"]["users"] < 2 or facts["counts"]["tables"] < 5:
+    sys.exit(f"The helper cannot tell about testdb: {facts}")
+print(f"The helper knows the version of testdb: {facts['environment']['monet_version']}.")
+
 # Users, roles, schemas and rights. Everything here has a name that begins with zz_live, and is removed again
 ROLE, USER, SCHEMA, PASSWORD = "zz_live_role", "zz_live_user", "zz_live_schema", "zz live " + os.urandom(12).hex()
 

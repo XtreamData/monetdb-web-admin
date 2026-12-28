@@ -103,6 +103,7 @@ try:
     ran = store.maintenance_runs(NOWHERE, 2 ** 62, 50)
     assert [(r["action"], r["table"], r["outcome"], r["error"], r["freed"]) for r in ran] == [("analyze", None, "skipped", odd, None), ("vacuum", odd, "succeeded", None, 5)], ran
     assert ran[1]["started"] == old and [r["id"] for r in store.maintenance_runs(NOWHERE, ran[0]["id"], 50)] == [ran[1]["id"]]
+    assert store.schema_version() >= 12 and store.last_size(NOWHERE) in (None, 0) or store.last_size(NOWHERE) > 0, "about"
     rule = du.Rule(NOWHERE, odd, 5, "s", 6, "tables", 5, frozenset(range(6000, 12000)), NAME)
     store.save_standing_rights([rule, rule._replace(kind="functions", rights=16, seen=frozenset())])
     store.save_standing_rights([rule._replace(rights=79), rule._replace(kind="functions", rights=0)])

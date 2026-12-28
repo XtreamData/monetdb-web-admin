@@ -124,6 +124,21 @@ def monetdb_version():
     return found["monet_version"] + (f" ({found['monet_release']})" if found.get("monet_release") else "")
 
 
+def schema_version():
+    with transaction() as cur:
+        cur.execute("SELECT max(version_number) FROM webadmin.schema_versions")
+        return cur.fetchone()[0]
+
+
+def last_size(database_id):
+    """Bytes of all tables at the last measurement, or None."""
+    with transaction() as cur:
+        cur.execute("SELECT sum(columns_bytes + strings_bytes + indexes_bytes) FROM webadmin.table_sizes WHERE database_id = %s AND measured_on ="
+                    " (SELECT max(measured_on) FROM webadmin.size_measurements WHERE database_id = %s)", (database_id, database_id))
+        n = cur.fetchone()[0]
+        return None if n is None else int(n)
+
+
 def save_setting(name, value, user, audit=None):
     with transaction() as cur:
         if not cur.execute("UPDATE webadmin.portal_settings SET setting_value = %s, changed_at = %s, changed_by = %s"

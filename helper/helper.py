@@ -94,6 +94,7 @@ SQL = {
     "first_password": "ALTER USER SET ENCRYPTED PASSWORD %s USING OLD PASSWORD %s",
     "add_login": 'CREATE USER "webadmin_helper" WITH ENCRYPTED PASSWORD %s NAME \'Web Admin helper\' SCHEMA "sys"',
     "add_rights": 'GRANT "sysadmin" TO "webadmin_helper"',
+    "about": "SELECT name, value FROM sys.environment WHERE name IN ('monet_version', 'monet_release', 'revision', 'gdk_mem_maxsize', 'max_clients', 'gdk_nr_threads')",
     **access.SQL,                             # users, roles, schemas and rights
 }
 STATUS_COMMAND = ["monetdb", "status", "-l"]
@@ -1079,6 +1080,17 @@ def do_give_new(request):
         return access.give_new(ask, rule)
 
 
+def do_about(request):
+    """The version of a running database, a few of its limits, and how many tables and so on it has. No names."""
+    name = request.get("database")
+    databases.check(name)
+    with databases.lock(name):
+        own, schemas, tables, routines, users = databases.run(name, ("about",), ("schemas",), ("count_tables",), ("count_routines",), ("users",))
+    return {"environment": dict(own), "counts": {
+        "schemas": sum(1 for *_, system in schemas if not system), "tables": sum(int(n) for _, kind, n in tables if kind != 1),
+        "views": sum(int(n) for _, kind, n in tables if kind == 1), "functions": sum(int(n) for _, n in routines), "users": len(users)}}
+
+
 # Everything the portal can ask for
 ACTIONS = {"status": do_status, "server": do_server, "storage": do_storage, "columns": do_columns, "texts": do_texts,
            "analyze": maintain("analyze"), "vacuum": maintain("vacuum"), "activity": do_activity,
@@ -1088,7 +1100,7 @@ ACTIONS = {"status": do_status, "server": do_server, "storage": do_storage, "col
            "access_create_user": manage(access.create_user, hashed), "access_delete_user": manage(access.delete_user), "access_new_password": do_new_password,
            "access_create_role": manage(access.create_role), "access_delete_role": manage(access.delete_role),
            "access_create_schema": manage(access.create_schema), "access_delete_schema": manage(access.delete_schema),
-           "history": do_history, "history_off": do_history_off,
+           "about": do_about, "history": do_history, "history_off": do_history_off,
            **{f"database_{action}": change_database(action) for action in DATABASE_ACTIONS},
            "create": do_create, "delete": do_delete, "settings": do_settings, "change_settings": do_change_settings}
 

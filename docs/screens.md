@@ -15,6 +15,7 @@ The mock-up shows where the portal is heading. All figures in it are sample data
 | Configuration | `monetdb get all`, `monetdbd get all` | `monetdb set`, `monetdbd set` | 4 |
 | Server Log | MonetDB's server log | None | 6, works |
 | Database Users | `sys.users`, `sys.auths`, `sys.user_role`, `sys.privileges`, `sys.schemas`, names of tables and functions | `CREATE`, `ALTER` and `DROP USER`, `CREATE` and `DROP ROLE` and `SCHEMA`, `GRANT`, `REVOKE` | 6, works |
+| About | `sys.environment`, counts of tables and users, `mserver5 --version`, the operating system | None | Works |
 | Trace levels | `logging.compinfo` | `logging.setcomplevel`, `logging.resetlayerlevel` | 6 |
 
 Added in milestone 2, not in the mock-up: sign-in, portal users, audit log and portal settings.
@@ -38,6 +39,7 @@ Added in milestone 2, not in the mock-up: sign-in, portal users, audit log and p
 ![Audit log](images/portal-audit.png)
 ![Server log](images/portal-serverlog.png)
 ![Settings](images/portal-settings.png)
+![About](images/portal-about.png)
 
 ## Mock-up
 

@@ -127,6 +127,11 @@ class Access(unittest.TestCase):
         waves = self.client().get("/waves.svg")
         self.assertEqual((waves.status_code, waves.headers["content-type"]), (200, "image/svg+xml"))
 
+    def test_about(self):
+        self.assertEqual(self.client().get("/api/about").status_code, 401)
+        d = self.client("vic").get("/api/about")
+        self.assertEqual((d.status_code, d.json()["portal"]["repository"], d.json()["portal"]["version"]), (200, server.details.REPOSITORY, server.VERSION))
+
     def test_viewer_can_only_look(self):
         t, own = self.client("vic"), {"/api/signin", "/api/signout", "/api/me/password"}
         for method, path in self.routes():

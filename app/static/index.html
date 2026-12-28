@@ -85,6 +85,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 .ticks{display:flex;flex-wrap:wrap;gap:4px 24px;flex:1 1 300px}.tick{display:flex;flex-direction:row;align-items:center;gap:8px;min-height:36px;font-size:14px;cursor:pointer}:is(.tick,.grants) input[type=checkbox]{width:20px;height:20px;margin:0;flex:none;accent-color:#0066FF;cursor:pointer}.finder{width:260px;margin-bottom:10px}
 .grants{table-layout:fixed}.grants th:first-child{width:35%;overflow-wrap:anywhere}.grants tbody th{font-weight:400}.grants .all>*{font-weight:600;background:#F8FAFF}.grants :is(th,td):not(:first-child){text-align:center;padding-right:0}.grants.two th:first-child{width:50%}.grants.two :is(th,td):nth-child(2){text-align:left}.grants td input{vertical-align:middle}
 .info{background:#F1F6FF;border-radius:6px;padding:10px 14px;margin-top:14px;font-size:13px}.info b{font-weight:600}.saving{align-items:center;margin-top:16px}#u-one .acts,#u-body form .acts{display:flex;gap:10px;align-items:center}#u-body>:is(.err,.ok){margin-bottom:14px}#u-ask-list{margin:8px 0;padding-left:20px;overflow-wrap:anywhere}#u-ask-list:empty{display:none}.unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#b-proto b{font-weight:600}.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 16px;margin:12px 0 0;font-size:13px}.facts dt{color:#535B78}.facts dd{margin:0;overflow-wrap:anywhere}#b-body .trio{margin-bottom:18px}#b-body .trio .card{margin:0}#b-rows td,#b-rows th{vertical-align:top}
 </style>
 </head>
 <body>
@@ -110,6 +111,7 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <a href="#storage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg>Storage</a>
 <a href="#maintenance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>Maintenance</a>
 <div data-admin><button id="nav-users" type="button" aria-expanded="false" aria-controls="nav-kids"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8"/><path d="M19 15c2 1 3 3 3 6"/></svg>Users<svg class="turn-me" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button><div id="nav-kids" hidden><a href="#users">Portal</a><a href="#dbusers">Database</a></div><a href="#audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></svg>Audit Log</a><a href="#serverlog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>Server Log</a><a href="#settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings</a></div>
+<a href="#about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>About</a>
 <div class="meta"><div id="m-user"></div><div id="m-server"></div><div id="m-version"></div></div>
 <div class="own"><a href="#password">Change Password</a><button id="signout" type="button">Sign Out</button></div>
 </nav>
@@ -306,6 +308,17 @@ details summary{cursor:pointer;font:12px "IBM Plex Mono",Consolas,monospace;over
 <div id="v-warn"></div><p class="err" id="v-err" role="alert" hidden></p>
 <div class="scroll"><table><thead><tr><th scope="col" style="width:24%">Setting</th><th scope="col">Value</th><th scope="col" style="width:46%">What it does</th></tr></thead><tbody id="v-rows"></tbody></table></div></div>
 </section>
+<section data-page="about" hidden>
+<header><div><h1>About</h1><div class="sub">Versions and details of this portal, MonetDB and the server</div></div></header>
+<div class="notice" id="b-proto"><b>This is a prototype.</b> It is not a finished product and comes without any warranty. Try changes on a test database first.</div>
+<p class="err" id="b-err" role="alert" hidden></p><p class="sub" id="b-wait" role="status" hidden>Loading…</p>
+<div id="b-body" hidden>
+<div class="trio">
+<div class="card"><h2>This portal</h2><dl class="facts" id="b-portal"></dl></div>
+<div class="card"><h2>MonetDB</h2><dl class="facts" id="b-monetdb"></dl></div>
+<div class="card"><h2>Server</h2><dl class="facts" id="b-server"></dl></div></div>
+<div class="card"><h2>Databases</h2><div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">MonetDB version</th><th scope="col">State</th><th scope="col">Starts</th><th scope="col">Has</th><th scope="col">Limits</th><th scope="col">Size of tables</th></tr></thead><tbody id="b-rows"></tbody></table></div></div>
+</div></section>
 <section data-page="password" hidden>
 <header><div><h1>Change Password</h1><div class="sub" id="pw-why"></div></div></header>
 <form class="card form" id="pw-form">

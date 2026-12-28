@@ -5,7 +5,7 @@ const size = (n) => { if (n == null) return 'None'; const u = ['B', 'KB', 'MB', 
 const pct = (n) => n == null ? 'None' : n + '%';
 const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 let nowData = null, range = '1h', me = null, used = false;
-const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'storage', 'maintenance', 'password'], ADMIN_PAGES = ['users', 'dbusers', 'audit', 'serverlog', 'settings'];
+const PAGES = ['overview', 'queries', 'history', 'alerts', 'databases', 'storage', 'maintenance', 'about', 'password'], ADMIN_PAGES = ['users', 'dbusers', 'audit', 'serverlog', 'settings'];
 ['pointerdown', 'keydown', 'wheel'].forEach((t) => addEventListener(t, () => { used = true; }, { passive: true }));
 
 // Every request goes through here. Refreshes while nobody uses the page don't keep the session alive.
@@ -329,7 +329,29 @@ function openPage() {
   ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); message('d-note', ''); $('s-form').hidden = true; settingsOf = null; closeNew();
   ['a-err', 'q-err', 'h-err', 'c-err', 'user-err', 'audit-err', 'set-err', 'set-ok', 'e-err', 'e-ok', 'l-err', 'pw-err', 'pw-ok'].forEach((id) => message(id, ''));
   if (p === 'alerts') { refresh(); openAlerts(); } else if (p === 'users') drawUsers(); else if (p === 'dbusers') openAccess(); else if (p === 'history') openHistory(); else if (p === 'storage') openStorage(); else if (p === 'maintenance') openMaintenance(); else if (p === 'audit') drawAudit(true); else if (p === 'serverlog') openLog(); else if (p === 'settings') { drawEmail(); drawSettings(); drawServer(); drawRules().catch((e) => { if (me) message('c-err', e.message); }); }
-  else if (p !== 'password') refresh();
+  else if (p === 'about') drawAbout(); else if (p !== 'password') refresh();
+}
+
+// --- About
+async function drawAbout() {
+  message('b-err', ''); $('b-wait').hidden = !$('b-body').hidden; let d;
+  try { d = await api('/api/about'); } catch (e) { if (me) message('b-err', e.status ? e.message : 'The portal service is not answering.'); return; } finally { $('b-wait').hidden = true; }
+  if (!me) return;
+  const p = d.portal, m = d.monetdb, s = d.server, some = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+  const facts = (id, rows) => $(id).replaceChildren(...rows.filter(([, v]) => v != null && v !== '').flatMap(([k, v]) => { const dd = el('dd'); dd.append(v); return [el('dt', k), dd]; }));
+  const link = el('a', 'monetdb-web-admin on GitHub'); link.href = p.repository; link.target = '_blank'; link.rel = 'noopener noreferrer';
+  facts('b-portal', [['Status', 'Prototype'], ['Version', p.version], ['Source code', link], ['Licence', 'MPL 2.0'], ['Schema version', p.schema == null ? null : String(p.schema)], ['Python', p.python], ['FastAPI', p.parts.fastapi], ['Uvicorn', p.parts.uvicorn], ['pymonetdb', p.parts.pymonetdb]]);
+  facts('b-monetdb', [['Installed version', m.version || 'Not known'], ['Daemon (monetdbd)', m.daemon], ['Kind', m.kind], ['Libraries', m.libraries.join(', ')], ['Databases', String(d.databases.length)]]);
+  facts('b-server', [['Name', s.name], ['System', s.system], ['Kernel', s.kernel + ', ' + s.machine], ['Processor', s.processor], ['Cores', String(s.cores)], ['Memory', s.memory ? size(s.memory) : null], ['Data disk', s.disk ? size(s.disk) : null], ['Running for', s.up_seconds == null ? null : s.up_seconds >= 86400 ? some(Math.floor(s.up_seconds / 86400), 'day') : span(s.up_seconds * 1000)]]);
+  const two = (a, b) => { const x = el('div', a); if (b) x.append(el('div', b, 'small quiet')); return x; };
+  fill('b-rows', d.databases, 7, 'No databases found.', (x) => [el('b', x.name),
+    x.version ? two(x.version, m.version && x.version !== m.version ? 'Not the installed version. It changes when the database starts again.' : x.revision ? 'Revision ' + x.revision : '') : two('Not known', x.problem),
+    two(x.maintenance ? 'Maintenance' : x.state[0].toUpperCase() + x.state.slice(1), x.state === 'running' && x.uptime ? 'For ' + x.uptime : ''),
+    two(String(x.starts), some(x.crashes, 'crash').replace('crashs', 'crashes')),
+    x.counts ? two([['schemas', 'schema'], ['tables', 'table'], ['views', 'view'], ['functions', 'function']].map(([k, t]) => some(x.counts[k], t)).join(', '), some(x.counts.users, 'user')) : x.name === 'webadmin' ? el('span', 'The history and settings of this portal', 'quiet') : '',
+    x.memory ? two(size(x.memory) + ' of memory', [x.clients && some(x.clients, 'connection'), x.threads && some(x.threads, 'thread')].filter(Boolean).join(', ')) : '',
+    x.size == null ? 'Not measured' : size(x.size)]);
+  $('b-body').hidden = false;
 }
 
 // The password can be read while typing. It is hidden again before it is sent, so that browsers treat it as a password
@@ -338,6 +360,7 @@ $('si-show').addEventListener('click', () => { showPassword($('si-pass').type ==
 $('signin-form').addEventListener('submit', () => showPassword(false), true);
 function showSignIn(why) {
   showPassword(false);
+  $('b-body').hidden = true; ['b-portal', 'b-monetdb', 'b-server', 'b-rows'].forEach((id) => $(id).replaceChildren());
   closeNew(); forgetAccess(); foldUsers(false); me = null; nowData = null; upkeep = null; going = null; beginning = needFresh = loadingRuns = false; ['q-ask', 'd-ask', 'w-ask'].forEach((id) => { if ($(id).open) $(id).close(); }); $('shell').hidden = true; $('signin').hidden = false; message('si-err', why); $('si-pass').value = '';
   document.title = 'MonetDB Web Admin'; $('nav-alerts').hidden = true;
   ['a-now', 'a-rules', 'a-past', 'h-rules', 'v-rows', 'v-warn', 'h-rows', 'h-charts', 'h-note', 'q-db', 'q-active', 'q-sessions', 'q-done', 'user-rows', 'audit-rows', 'db-short', 'db-long', 'charts', 'attention', 'secret', 't-db', 't-tiles', 't-y', 't-days', 't-x', 't-rows', 't-cols', 'w-db', 'w-schema', 'w-table', 'w-turns', 'w-rows', 'l-from', 'l-rows', 'l-file', 'l-hidden', 'e-pass', 'e-last'].forEach((id) => $(id).replaceChildren()); $('e-form').reset(); $('l-form').reset(); $('l-more').hidden = true; logBefore = null;

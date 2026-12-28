@@ -22,6 +22,7 @@ import alerts as al
 import auth as a
 import collector as c
 import database_users as du
+import details
 import helper_client
 import history as h
 import mail
@@ -495,6 +496,11 @@ def now(_=Depends(viewer)):
             "host": r["host"], "alerts": [{**x, "raised_at": iso(x["raised_at"])} for x in alerts.now()], "databases": r["databases"], "deleting": dict(DELETING), "maintaining": upkeeping.now, "mail_error": alert_mail.problem(), "status_error": collector.status_error,
             "certificate_days": (CERTIFICATE_ENDS - c.utcnow()).days if CERTIFICATE_ENDS else None,
             "store": {"error": collector.store_error, "last": iso(collector.last_stored), "waiting": waiting}}
+
+
+@app.get("/api/about")
+def about_page(_=Depends(viewer)):
+    return details.everything(VERSION, collector.latest, dict(collector.db_ids))
 
 
 @app.get("/api/history")
