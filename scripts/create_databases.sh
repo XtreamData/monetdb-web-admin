@@ -100,8 +100,11 @@ EOF
 mkdir -p "$CRED_DIR"
 cp "$TMP/portal" "$CRED_FILE"; chmod 600 "$CRED_FILE"
 
-make_database testdb   8589934592 64    # 8 GB
-make_database webadmin 2147483648 16    # 2 GB
+# At most 8 GB and 2 GB of memory, and less on a small server. You can change this in the portal
+memory=$(( $(awk '/^MemTotal/ {print $2}' /proc/meminfo) * 1024 ))
+limit() { local n=$1; [ "$n" -le "$2" ] || n=$2; [ "$n" -ge 1073741824 ] || n=1073741824; echo "$n"; }
+make_database testdb   "$(limit $((memory / 4)) 8589934592)" 64
+make_database webadmin "$(limit $((memory / 8)) 2147483648)" 16
 
 echo; monetdb status
 echo "Done. The portal's own login is saved in $CRED_FILE, readable only by you."

@@ -1,0 +1,52 @@
+name: Installation
+# Follows docs/install.md on a new, empty Ubuntu server, with a real MonetDB. Then updates an older version, and goes back.
+on:
+  push:
+    branches: [main]
+    paths: [RELEASE, 'app/**', 'helper/**', 'sql/**', 'scripts/**', 'deploy/**', 'tests/live_*.py', tests/smoke_portal.py, .github/workflows/install.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: installation
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [newest, 0.17.1]               # the version that is installed first
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Passwords for this run only
+        run: |
+          echo "ADMIN_PW=$(openssl rand -hex 12)" >> "$GITHUB_ENV"
+          echo "PORTAL_PW=$(openssl rand -hex 12)" >> "$GITHUB_ENV"
+      - name: Install MonetDB
+        run: sudo DATA_MOUNT=/ BASE=/srv/monetdb bash scripts/install_monetdb.sh
+      - name: Create the databases
+        run: printf '%s\n%s\n' "$ADMIN_PW" "$ADMIN_PW" | bash scripts/create_databases.sh
+      - name: Install the portal (${{ matrix.first }})
+        run: |
+          first=${{ matrix.first }}
+          sudo git clone -q https://github.com/XtreamData/monetdb-web-admin /opt/monetdb-web-admin
+          [ "$first" != newest ] || first=
+          printf 'smoke\nSmoke Test\n%s\n%s\n' "$PORTAL_PW" "$PORTAL_PW" | sudo bash /opt/monetdb-web-admin/scripts/deploy.sh $first
+      - name: Turn on queries and sessions
+        run: echo "$ADMIN_PW" | sudo bash /opt/monetdb-web-admin/scripts/enable_monitoring.sh testdb
+      - name: Update to the newest version, with the real tests in testdb
+        run: sudo bash /opt/monetdb-web-admin/scripts/deploy.sh
+      - name: Open every page
+        run: |
+          name=$(hostname -s); grep -q " $name\$" /etc/hosts || echo "127.0.0.1 $name" | sudo tee -a /etc/hosts
+          SMOKE_USER=smoke SMOKE_PASSWORD=$PORTAL_PW python3 tests/smoke_portal.py "https://$name:8443" /etc/monetdb-webadmin/tls/ca.crt "$(cat RELEASE)"
+      - name: Go back to an older version, and return
+        run: |
+          sudo bash /opt/monetdb-web-admin/scripts/deploy.sh 0.19.1
+          grep '^0.19.1 ' /opt/monetdb-web-admin/VERSION
+          sudo bash /opt/monetdb-web-admin/scripts/deploy.sh
+      - name: Messages of the services
+        if: always()
+        run: |
+          sudo journalctl -u monetdb-webadmin -u monetdb-webadmin-helper -u monetdbd --no-pager -o cat | tail -n 80
+          sudo tail -n 60 /var/log/monetdb/merovingian.log || true
