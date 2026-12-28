@@ -45,8 +45,27 @@ jobs:
           sudo bash /opt/monetdb-web-admin/scripts/deploy.sh 0.19.1
           grep '^0.19.1 ' /opt/monetdb-web-admin/VERSION
           sudo bash /opt/monetdb-web-admin/scripts/deploy.sh
+      - name: Read and empty the file with detailed logging
+        run: |
+          sudo bash /opt/monetdb-web-admin/scripts/trace_file.sh testdb show 20
+          sudo bash /opt/monetdb-web-admin/scripts/trace_file.sh testdb empty
+          sudo bash /opt/monetdb-web-admin/scripts/trace_file.sh testdb show | wc -c | grep -qx 0
+      - name: Make a copy of webadmin
+        run: |
+          sudo -u monetdb monetdb snapshot create webadmin
+          sudo -u monetdb monetdb snapshot list webadmin
       - name: Messages of the services
         if: always()
         run: |
           sudo journalctl -u monetdb-webadmin -u monetdb-webadmin-helper -u monetdbd --no-pager -o cat | tail -n 80
           sudo tail -n 60 /var/log/monetdb/merovingian.log || true
+      - name: Remove the portal, as in the guide
+        run: |
+          python3 - > /tmp/remove.sh <<'END'
+          text = open("docs/install.md").read().split("## Remove the portal")[1]
+          print("set -e\n" + text.split("```bash\n")[1].split("```")[0])
+          END
+          cat /tmp/remove.sh; bash /tmp/remove.sh
+          ! systemctl is-active -q monetdb-webadmin
+          test ! -e /opt/monetdb-web-admin && test ! -e /etc/monetdb-webadmin
+          sudo -u monetdb monetdb status
