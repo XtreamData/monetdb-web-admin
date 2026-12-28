@@ -63,7 +63,7 @@ Names, port and folders are in `/etc/monetdb-webadmin/settings.env`. Run `deploy
 | `deploy/` | Service definitions |
 | `tests/` | `load_test.py` runs many queries in `testdb`, to try the screens. Tests: `python -m unittest discover tests` (packages in `requirements-dev.txt`) |
 | `design/` | Source of the screen mock-up |
-| `docs/` | [Installation guide](docs/install.md), [architecture](docs/architecture.md), [decisions](docs/decisions.md), [screens](docs/screens.md) and [roadmap](docs/ROADMAP.md) |
+| `docs/` | [Installation guide](docs/install.md), [architecture](docs/architecture.md), [decisions](docs/decisions.md), [screens](docs/screens.md), [interfaces of MonetDB](docs/monetdb-interfaces.md) and [roadmap](docs/ROADMAP.md) |
 
 ## Licence
 
