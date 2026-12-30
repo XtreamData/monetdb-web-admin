@@ -126,6 +126,12 @@ class Access(unittest.TestCase):
         self.assertEqual(names[0] & names[1], set())
         ids = re.findall(r'\bid="([^"]+)"', self.client().get("/").text)
         self.assertEqual([i for i in set(ids) if ids.count(i) > 1], [])               # nor two parts of the page
+        css = re.sub(r"@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", self.client().get("/").text.split("<style>")[1].split("</style>")[0])
+        rules = [x.strip() for selector in re.findall(r"([^{}]+)\{", css) for x in selector.split(",")]
+        self.assertEqual({x for x in rules if re.fullmatch(r"\.[\w-]+", x) and rules.count(x) > 1}, set())        # nor two styles
+        alone = {x[1:] for x in rules if re.fullmatch(r"\.[\w-]+", x)}               # .day.first and a plain .first would meet, too
+        both = {b for x in rules for a, b in re.findall(r"\.([\w-]+)\.([\w-]+)", x) if b in alone}
+        self.assertLessEqual(both, {"good", "warning", "critical", "quiet"})          # colours, shared on purpose
         waves = self.client().get("/waves.svg")
         self.assertEqual((waves.status_code, waves.headers["content-type"]), (200, "image/svg+xml"))
 
